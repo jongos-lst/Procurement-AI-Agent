@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.services.llm import get_llm
 
 logger = logging.getLogger(__name__)
 
@@ -469,6 +470,81 @@ def _search_ddg(query: str, max_results: int = 5) -> list[dict]:
     except Exception as e:
         logger.warning("DuckDuckGo search failed for '%s': %s", query, e)
         return []
+
+
+# ---------------------------------------------------------------------------
+# LLM-based URL selection
+# ---------------------------------------------------------------------------
+
+URL_SELECTION_PROMPT = """You are a URL selection assistant for vendor research.
+
+Given search results for "{vendor_name}" in the "{category}" category, select the 1-2 BEST URLs for gathering product/vendor intelligence.
+
+**Prefer:**
+- Official vendor/product pages (highest priority)
+- Product documentation, pricing pages, feature lists
+- Substantive third-party reviews (PCMag, TechRadar, CNET)
+
+**Avoid:**
+- Gartner, G2, Capterra, or peer review aggregator pages (contain reviewer metadata, not product data)
+- Generic listicles ("Top 10 Best...")
+- Forums, Q&A sites, job boards, login/signup pages
+- Social media platforms
+
+Search Results:
+{search_results}
+
+Return a JSON array of objects with "url" and "reason" fields. Select 1-2 URLs maximum.
+Example: [{{"url": "https://example.com/product", "reason": "Official product page with specs and pricing"}}]
+
+Return ONLY valid JSON. No markdown wrapping."""
+
+
+async def _select_best_urls(
+    search_results: list[dict],
+    vendor_name: str,
+    category: str,
+) -> list[str]:
+    """Use LLM to select the 1-2 best URLs from search results."""
+    if not search_results:
+        return []
+
+    from langchain_core.messages import HumanMessage
+
+    formatted = []
+    for i, r in enumerate(search_results, 1):
+        url = r.get("href") or r.get("link", "")
+        title = r.get("title", "")
+        snippet = r.get("body", "")
+        formatted.append(f"{i}. URL: {url}\n   Title: {title}\n   Snippet: {snippet}")
+    results_text = "\n\n".join(formatted)
+
+    prompt = URL_SELECTION_PROMPT.format(
+        vendor_name=vendor_name,
+        category=category,
+        search_results=results_text,
+    )
+
+    try:
+        llm = get_llm(streaming=False, temperature=0, json_mode=True)
+        result = await llm.ainvoke([HumanMessage(content=prompt)])
+        content = result.content.strip()
+        if "```json" in content:
+            content = content.split("```json")[1].split("```")[0]
+        elif "```" in content:
+            content = content.split("```")[1].split("```")[0]
+        parsed = json.loads(content.strip())
+        if isinstance(parsed, list):
+            return [item["url"] for item in parsed if "url" in item][:2]
+    except Exception as e:
+        logger.warning("URL selection LLM failed: %s -- falling back to first result", e)
+
+    # Fallback: return first URL with a valid href
+    for r in search_results:
+        url = r.get("href") or r.get("link", "")
+        if url:
+            return [url]
+    return []
 
 
 # ---------------------------------------------------------------------------

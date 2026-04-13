@@ -14,6 +14,7 @@ from app.services.web_scraper import (
     scrape_vendor_deep,
     sanitize_text,
     sanitize_dict,
+    _select_best_urls,
 )
 
 
@@ -214,6 +215,79 @@ class TestScrapedVendorData:
         assert hasattr(data, "model_dump")
         dumped = data.model_dump()
         assert dumped["vendor_name"] == "Test"
+
+
+class TestSelectBestUrls:
+    def test_selects_urls_from_llm_response(self):
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(
+            content='[{"url": "https://aws.amazon.com/ec2", "reason": "Official product page"}]'
+        ))
+
+        search_results = [
+            {"href": "https://aws.amazon.com/ec2", "title": "Amazon EC2", "body": "Cloud compute"},
+            {"href": "https://gartner.com/reviews/aws", "title": "Gartner Reviews", "body": "Peer reviews"},
+            {"href": "https://blog.example.com/aws", "title": "AWS Blog", "body": "Some blog"},
+        ]
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            urls = asyncio.run(_select_best_urls(search_results, "AWS EC2", "Cloud"))
+
+        assert urls == ["https://aws.amazon.com/ec2"]
+        mock_llm.ainvoke.assert_called_once()
+
+    def test_returns_empty_for_no_results(self):
+        urls = asyncio.run(_select_best_urls([], "AWS", "Cloud"))
+        assert urls == []
+
+    def test_fallback_on_llm_failure(self):
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(side_effect=RuntimeError("LLM down"))
+
+        search_results = [
+            {"href": "https://example.com/product", "title": "Product", "body": "Info"},
+        ]
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            urls = asyncio.run(_select_best_urls(search_results, "Test", "Category"))
+
+        assert urls == ["https://example.com/product"]
+
+    def test_handles_markdown_wrapped_json(self):
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(
+            content='```json\n[{"url": "https://example.com", "reason": "Best match"}]\n```'
+        ))
+
+        search_results = [
+            {"href": "https://example.com", "title": "Example", "body": "Info"},
+        ]
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            urls = asyncio.run(_select_best_urls(search_results, "Test", "Cat"))
+
+        assert urls == ["https://example.com"]
+
+    def test_limits_to_two_urls(self):
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(
+            content=json.dumps([
+                {"url": "https://a.com", "reason": "r1"},
+                {"url": "https://b.com", "reason": "r2"},
+                {"url": "https://c.com", "reason": "r3"},
+            ])
+        ))
+
+        search_results = [
+            {"href": "https://a.com", "title": "A", "body": "a"},
+            {"href": "https://b.com", "title": "B", "body": "b"},
+            {"href": "https://c.com", "title": "C", "body": "c"},
+        ]
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            urls = asyncio.run(_select_best_urls(search_results, "Test", "Cat"))
+
+        assert len(urls) <= 2
 
 
 # ---------------------------------------------------------------------------
