@@ -30,6 +30,10 @@ export interface VendorProfile {
   cons: string[];
   source: string;
   source_url?: string;
+  raw_intel?: string;
+  review_summary?: string;
+  confidence_score?: number;
+  sources_count?: number;
 }
 
 export interface ScoringCriterion {
@@ -42,6 +46,7 @@ export interface VendorScore {
   vendor_id: string;
   vendor_name: string;
   criterion_scores: Record<string, number>;
+  criterion_justifications?: Record<string, string>;
   weighted_total: number;
   rank: number;
   strengths: string[];
