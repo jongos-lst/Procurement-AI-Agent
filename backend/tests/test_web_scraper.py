@@ -135,6 +135,12 @@ class TestCleanMarkdownForLlm:
         assert "OK" not in lines
         assert "Yes" not in lines
 
+    def test_default_max_length_is_8000(self):
+        md = "x" * 10000
+        result = clean_markdown_for_llm(md)
+        assert len(result) <= 8000
+        assert len(result) > 4000  # Confirms it's not the old 4000 cap
+
 
 # ---------------------------------------------------------------------------
 # Domain probing
@@ -566,6 +572,32 @@ class TestExtractWithLlm:
 
         assert result.description == "Test"
         assert result.confidence == 0.5
+
+    def test_extracts_new_schema_fields(self):
+        """Extraction returns specs, price_numeric, review_summary."""
+        llm_response = json.dumps({
+            "description": "Dell Latitude 5550 is a business laptop.",
+            "strengths": ["Durable chassis with MIL-STD rating", "Long battery life up to 10 hours"],
+            "weaknesses": ["Heavy at 1.8kg compared to competitors"],
+            "pricing_info": "Starting at $1,299",
+            "price_numeric": 1299.0,
+            "specs": {"Processor": "Intel Core i7-1365U", "RAM": "16GB DDR5", "Storage": "512GB SSD"},
+            "review_summary": "4.2/5 across 312 reviews — praised for durability",
+            "use_cases": ["Enterprise field work deployments"],
+            "confidence": 0.85,
+        })
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(_extract_with_llm(
+                "# Dell Latitude 5550\nBusiness laptop with Intel i7...",
+                "Dell Latitude 5550", "Laptops", "https://dell.com/latitude",
+            ))
+
+        assert result.price_numeric == 1299.0
+        assert result.specs["RAM"] == "16GB DDR5"
+        assert "4.2/5" in result.review_summary
 
 
 # ---------------------------------------------------------------------------

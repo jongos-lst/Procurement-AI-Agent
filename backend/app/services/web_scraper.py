@@ -110,7 +110,7 @@ _NOISE_PATTERNS = [
 ]
 
 
-def clean_markdown_for_llm(markdown: str, max_length: int = 4000) -> str:
+def clean_markdown_for_llm(markdown: str, max_length: int = 8000) -> str:
     """Remove navigation, ads, cookie banners, and image links from markdown.
 
     Reduces token count by ~90% while preserving substantive product content.
@@ -461,13 +461,21 @@ Return a JSON object:
   "strengths": ["genuine product strength 1", "strength 2"],
   "weaknesses": ["genuine product weakness 1", "weakness 2"],
   "pricing_info": "pricing details as string, or null if not found",
+  "price_numeric": null,
+  "specs": {{}},
+  "review_summary": null,
   "use_cases": ["target use case 1", "use case 2"],
-  "confidence": 0.0 to 1.0
+  "confidence": 0.0
 }}
 
 Rules:
 - Max 5 items per list, each item at least 15 characters long
-- Only extract factual product data from the content above
+- Extract technical specs as key-value pairs (e.g. RAM, CPU, storage, display, regions, integrations)
+- price_numeric: primary product unit price in USD (number or null) — not add-ons or protection plans
+- review_summary: summary of user/editorial reviews (string or null)
+- If no weaknesses found in the content, return an EMPTY list — never guess or fabricate
+- If no pricing found, return null — do not report warranty/insurance/add-on prices as product prices
+- Only extract factual data from the content above — do not invent or assume
 - Ignore navigation text, ads, reviewer demographics, HTML artifacts
 - Do NOT include content about OTHER vendors (cross-contamination)
 - confidence: 0.8-1.0 official vendor page, 0.5-0.7 review, <0.5 tangential
@@ -484,12 +492,12 @@ async def _extract_with_llm(
     """Use LLM to extract structured vendor data from page markdown, with retry."""
     from langchain_core.messages import HumanMessage
 
-    clean_md = clean_markdown_for_llm(markdown, max_length=4000)
+    clean_md = clean_markdown_for_llm(markdown, max_length=8000)
 
     prompt = EXTRACTION_PROMPT.format(
         vendor_name=vendor_name,
         category=category,
-        markdown=sanitize_text(clean_md, max_length=4000),
+        markdown=sanitize_text(clean_md, max_length=8000),
     )
 
     for attempt in range(max_retries + 1):
@@ -519,6 +527,9 @@ async def _extract_with_llm(
                 strengths=(parsed.get("strengths") or [])[:5],
                 weaknesses=(parsed.get("weaknesses") or [])[:5],
                 pricing_info=parsed.get("pricing_info"),
+                price_numeric=parsed.get("price_numeric"),
+                specs={str(k): str(v) for k, v in (parsed.get("specs") or {}).items()},
+                review_summary=parsed.get("review_summary"),
                 use_cases=(parsed.get("use_cases") or [])[:5],
                 raw_markdown=markdown[:10000],
                 confidence=min(max(float(parsed.get("confidence", 0.0)), 0.0), 1.0),
