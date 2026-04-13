@@ -1,0 +1,12 @@
+**/.git
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/dist
+**/.env
+**/.env.local
+**/venv
+**/chroma_data
+**/output
+**/.DS_Store
+**/.claude

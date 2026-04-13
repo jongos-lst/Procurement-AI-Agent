@@ -1,0 +1,40 @@
+# Web framework
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+sse-starlette>=2.0.0
+python-multipart>=0.0.9
+
+# LangChain / LangGraph
+langchain>=0.3.0
+langchain-openai>=0.2.0
+langchain-community>=0.3.0
+langchain-chroma>=0.2.0
+langgraph>=0.2.0
+
+# Ollama
+langchain-ollama>=0.2.0
+
+# Embeddings
+sentence-transformers>=3.0.0
+
+# Vector DB
+chromadb>=0.5.0
+
+# Data validation
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# PowerPoint generation
+python-pptx>=1.0.0
+
+# Chart generation
+matplotlib>=3.8.0
+
+# Web scraping
+beautifulsoup4>=4.12.0
+requests>=2.31.0
+duckduckgo-search>=7.0.0
+
+# Utilities
+python-dotenv>=1.0.0
+httpx>=0.27.0

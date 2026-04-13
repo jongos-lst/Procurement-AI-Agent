@@ -1,0 +1,82 @@
+export interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: Date;
+}
+
+export interface ComparisonContext {
+  comparison_title?: string;
+  category?: string;
+  use_case?: string;
+  budget_range?: string;
+  priorities?: string[];
+  team_size?: number;
+  timeline?: string;
+  environment?: string;
+  current_solution?: string;
+  decision_criteria?: string;
+  vendor_names?: string[];
+}
+
+export interface VendorProfile {
+  id: string;
+  name: string;
+  vendor: string;
+  category: string;
+  price?: number;
+  specs: Record<string, string>;
+  pros: string[];
+  cons: string[];
+  source: string;
+  source_url?: string;
+}
+
+export interface ScoringCriterion {
+  name: string;
+  weight: number;
+  description: string;
+}
+
+export interface VendorScore {
+  vendor_id: string;
+  vendor_name: string;
+  criterion_scores: Record<string, number>;
+  weighted_total: number;
+  rank: number;
+  strengths: string[];
+  weaknesses: string[];
+}
+
+export interface ScoringResult {
+  criteria: ScoringCriterion[];
+  vendor_scores: VendorScore[];
+  winner_id: string;
+  winner_name: string;
+  summary: string;
+  assumptions: string[];
+}
+
+export type Phase = 'define' | 'intelligence' | 'scoring' | 'review' | 'generation' | 'complete';
+
+export interface ComparisonState {
+  phase: Phase;
+  comparisonContext?: ComparisonContext;
+  vendors?: VendorProfile[];
+  scoringResult?: ScoringResult;
+  criteria?: ScoringCriterion[];
+  comparisonApproved: boolean;
+  pptxPath?: string;
+}
+
+export interface SSEEvent {
+  type: 'token' | 'state_update' | 'done' | 'error';
+  content?: string;
+  phase?: Phase;
+  comparison_context?: ComparisonContext;
+  vendors?: VendorProfile[];
+  scoring_result?: ScoringResult;
+  criteria?: ScoringCriterion[];
+  comparison_approved?: boolean;
+  pptx_path?: string;
+}
