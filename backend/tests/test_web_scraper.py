@@ -447,90 +447,147 @@ class TestExtractFromCrawlResult:
 # ---------------------------------------------------------------------------
 
 class TestScrapeVendorDeep:
-    def test_basic_deep_scrape(self):
+    def test_full_pipeline(self):
+        """Search -> LLM URL selection -> Crawl -> LLM extraction."""
+        mock_ddg_results = [
+            {"href": "https://aws.amazon.com/ec2", "title": "Amazon EC2", "body": "Scalable cloud compute"},
+            {"href": "https://gartner.com/reviews/aws", "title": "Gartner", "body": "Peer reviews"},
+        ]
+
+        url_selection_response = MagicMock(
+            content='[{"url": "https://aws.amazon.com/ec2", "reason": "Official page"}]'
+        )
+
+        extraction_response = MagicMock(content=json.dumps({
+            "description": "Amazon EC2 provides scalable compute capacity in the cloud.",
+            "strengths": ["Auto-scaling", "Global availability"],
+            "weaknesses": ["Complex pricing"],
+            "pricing_info": "Pay-as-you-go",
+            "use_cases": ["Web hosting"],
+            "confidence": 0.85,
+        }))
+
         mock_crawl_result = MagicMock()
         mock_crawl_result.success = True
-        mock_crawl_result.html = """
-        <html><body>
-          <meta itemprop="price" content="1499">
-          <table class="specs">
-            <tr><th>CPU</th><td>Intel i7</td></tr>
-          </table>
-          <p>Great product for professionals</p>
-        </body></html>
-        """
-        mock_crawl_result.url = "https://example.com/product"
-        mock_crawl_result.markdown = "# Product\nGreat product with Intel i7"
-        mock_crawl_result.error_message = None
+        mock_crawl_result.markdown = "# Amazon EC2\nScalable compute capacity..."
+        mock_crawl_result.html = "<html><body>Amazon EC2</body></html>"
 
         mock_crawler = AsyncMock()
         mock_crawler.arun = AsyncMock(return_value=mock_crawl_result)
         mock_crawler.__aenter__ = AsyncMock(return_value=mock_crawler)
         mock_crawler.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.services.web_scraper._search_ddg") as mock_ddg, \
-             patch("crawl4ai.AsyncWebCrawler", return_value=mock_crawler):
-            mock_ddg.return_value = [
-                {"href": "https://example.com/product", "body": "Great laptop with Intel i7"},
-            ]
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(side_effect=[url_selection_response, extraction_response])
 
-            result = asyncio.run(scrape_vendor_deep("TestLaptop", "Laptops"))
+        with patch("app.services.web_scraper._search_ddg", return_value=mock_ddg_results), \
+             patch("crawl4ai.AsyncWebCrawler", return_value=mock_crawler), \
+             patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(scrape_vendor_deep("AWS EC2", "Cloud Computing"))
 
         assert isinstance(result, ScrapedVendorData)
-        assert result.price == 1499.0
-        assert "CPU" in result.specs
-        assert len(result.sources) > 0
-        assert result.confidence > 0.0
+        assert result.vendor_name == "AWS EC2"
+        assert result.source_url == "https://aws.amazon.com/ec2"
+        assert result.description is not None
+        assert len(result.strengths) > 0
+        assert result.confidence > 0.5
 
-    def test_no_results(self):
-        with patch("app.services.web_scraper._search_ddg") as mock_ddg:
-            mock_ddg.return_value = []
+    def test_no_search_results(self):
+        with patch("app.services.web_scraper._search_ddg", return_value=[]):
             result = asyncio.run(scrape_vendor_deep("UnknownVendor", "Unknown"))
 
         assert isinstance(result, ScrapedVendorData)
+        assert result.vendor_name == "UnknownVendor"
         assert result.confidence == 0.0
-        assert len(result.sources) == 0
+        assert result.description == "No reliable web source found."
 
-    def test_falls_back_to_requests_on_browser_failure(self):
-        with patch("app.services.web_scraper._search_ddg") as mock_ddg, \
-             patch("crawl4ai.AsyncWebCrawler", side_effect=RuntimeError("Browser failed")), \
-             patch("app.services.web_scraper.requests.get") as mock_get:
-            mock_ddg.return_value = [
-                {"href": "https://example.com/product", "body": "Some snippet"},
-            ]
-            mock_resp = MagicMock()
-            mock_resp.ok = True
-            mock_resp.text = """
-            <html><body>
-              <meta itemprop="price" content="999">
-              <p>Fallback content</p>
-            </body></html>
-            """
-            mock_get.return_value = mock_resp
+    def test_crawl_failure_returns_empty(self):
+        mock_ddg_results = [
+            {"href": "https://example.com/product", "title": "Product", "body": "Info"},
+        ]
+        url_selection_response = MagicMock(
+            content='[{"url": "https://example.com/product", "reason": "Only option"}]'
+        )
 
-            result = asyncio.run(scrape_vendor_deep("TestVendor", "Laptops"))
-
-        assert isinstance(result, ScrapedVendorData)
-        assert result.price == 999.0
-        assert len(result.sources) > 0
-
-    def test_handles_crawl_url_failures(self):
         mock_crawler = AsyncMock()
         mock_crawler.arun = AsyncMock(return_value=None)
         mock_crawler.__aenter__ = AsyncMock(return_value=mock_crawler)
         mock_crawler.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.services.web_scraper._search_ddg") as mock_ddg, \
-             patch("crawl4ai.AsyncWebCrawler", return_value=mock_crawler):
-            mock_ddg.return_value = [
-                {"href": "https://example.com/fail", "body": "Some snippet"},
-            ]
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=url_selection_response)
 
-            result = asyncio.run(scrape_vendor_deep("TestVendor", "Laptops"))
+        with patch("app.services.web_scraper._search_ddg", return_value=mock_ddg_results), \
+             patch("crawl4ai.AsyncWebCrawler", return_value=mock_crawler), \
+             patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(scrape_vendor_deep("TestVendor", "Category"))
 
         assert isinstance(result, ScrapedVendorData)
-        assert result.raw_text  # should still have DDG snippets
-        assert len(result.sources) == 0
+        assert result.confidence == 0.0
+
+    def test_browser_crash_returns_empty(self):
+        mock_ddg_results = [
+            {"href": "https://example.com", "title": "Ex", "body": "Info"},
+        ]
+        url_selection_response = MagicMock(
+            content='[{"url": "https://example.com", "reason": "Only option"}]'
+        )
+
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=url_selection_response)
+
+        with patch("app.services.web_scraper._search_ddg", return_value=mock_ddg_results), \
+             patch("crawl4ai.AsyncWebCrawler", side_effect=RuntimeError("Browser crashed")), \
+             patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(scrape_vendor_deep("TestVendor", "Category"))
+
+        assert isinstance(result, ScrapedVendorData)
+        assert result.confidence == 0.0
+
+    def test_picks_highest_confidence_from_multiple_urls(self):
+        mock_ddg_results = [
+            {"href": "https://a.com", "title": "A", "body": "a"},
+            {"href": "https://b.com", "title": "B", "body": "b"},
+        ]
+        url_selection_response = MagicMock(
+            content='[{"url": "https://a.com", "reason": "r1"}, {"url": "https://b.com", "reason": "r2"}]'
+        )
+
+        low_conf = json.dumps({
+            "description": "Low confidence page",
+            "strengths": [], "weaknesses": [],
+            "pricing_info": None, "use_cases": [], "confidence": 0.3,
+        })
+        high_conf = json.dumps({
+            "description": "High confidence official page",
+            "strengths": ["Great feature"], "weaknesses": [],
+            "pricing_info": "$99/mo", "use_cases": ["SaaS"], "confidence": 0.9,
+        })
+
+        mock_crawl_result = MagicMock()
+        mock_crawl_result.success = True
+        mock_crawl_result.markdown = "Some page content with enough length to be valid text"
+        mock_crawl_result.html = "<html>content</html>"
+
+        mock_crawler = AsyncMock()
+        mock_crawler.arun = AsyncMock(return_value=mock_crawl_result)
+        mock_crawler.__aenter__ = AsyncMock(return_value=mock_crawler)
+        mock_crawler.__aexit__ = AsyncMock(return_value=False)
+
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(side_effect=[
+            url_selection_response,
+            MagicMock(content=low_conf),
+            MagicMock(content=high_conf),
+        ])
+
+        with patch("app.services.web_scraper._search_ddg", return_value=mock_ddg_results), \
+             patch("crawl4ai.AsyncWebCrawler", return_value=mock_crawler), \
+             patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(scrape_vendor_deep("TestVendor", "Category"))
+
+        assert result.confidence == 0.9
+        assert result.description == "High confidence official page"
 
 
 # ---------------------------------------------------------------------------

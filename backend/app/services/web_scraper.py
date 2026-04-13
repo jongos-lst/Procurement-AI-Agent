@@ -711,58 +711,49 @@ async def scrape_vendor_deep(
     category: str = "",
     priorities: list[str] | None = None,
 ) -> ScrapedVendorData:
-    """Async multi-strategy deep scraper using Crawl4AI browser rendering."""
+    """LLM-first vendor scraping: search -> select URLs -> crawl -> extract."""
     from crawl4ai import AsyncWebCrawler, BrowserConfig
 
-    data = ScrapedVendorData()
-    all_texts: list[str] = []
-    scraped_urls: set[str] = set()
-
     cat = f" {category}" if category else ""
-    strategies = [
-        (f"{vendor_name}{cat} specifications features specs", "specs"),
-        (f"{vendor_name}{cat} price USD buy", "pricing"),
-        (f"{vendor_name}{cat} review rating pros cons", "reviews"),
-    ]
-    if priorities:
-        priority_str = " ".join(priorities[:3])
-        strategies.append((f"{vendor_name}{cat} {priority_str}", "priorities"))
 
-    # Collect all URLs from search results first
-    search_tasks: list[tuple[str, str, str]] = []  # (url, body, strategy_type)
-    for i, (query, strategy_type) in enumerate(strategies):
+    # Step 1: DDG search with 2 targeted queries
+    queries = [
+        f'"{vendor_name}"{cat} official site product',
+        f'"{vendor_name}"{cat} pricing features review',
+    ]
+
+    all_results: list[dict] = []
+    seen_urls: set[str] = set()
+    for i, query in enumerate(queries):
         if i > 0:
-            await asyncio.sleep(settings.scraper_rate_limit)  # avoid DDG rate limiting
-        results = _search_ddg(query, max_results=3)
+            await asyncio.sleep(settings.scraper_rate_limit)
+        results = _search_ddg(query, max_results=5)
         for r in results:
             url = r.get("href") or r.get("link", "")
-            body = r.get("body", "")
+            if url and url not in seen_urls:
+                seen_urls.add(url)
+                all_results.append(r)
 
-            if body:
-                all_texts.append(f"[{strategy_type}] {body}")
-                # Extract price from search snippets (often more reliable than page scraping)
-                if data.price is None:
-                    snippet_price = _extract_price_from_text(body)
-                    if snippet_price:
-                        data.price = snippet_price
-
-            if url and url not in scraped_urls:
-                scraped_urls.add(url)
-                search_tasks.append((url, body, strategy_type))
-
-    # Limit total pages to scrape
-    search_tasks = search_tasks[:settings.scraper_max_pages]
-
-    if not search_tasks:
-        data.raw_text = "\n\n---\n\n".join(all_texts)[:10000]
-        data.compute_confidence()
-        logger.info(
-            "Deep scrape for '%s': 0 sources (no URLs found), confidence=%.2f",
-            vendor_name, data.confidence,
+    if not all_results:
+        logger.info("No search results for '%s' -- returning empty profile", vendor_name)
+        return ScrapedVendorData(
+            vendor_name=vendor_name,
+            description="No reliable web source found.",
+            confidence=0.0,
         )
-        return data
 
-    # Crawl all URLs with Crawl4AI browser
+    # Step 2: LLM selects best URLs
+    selected_urls = await _select_best_urls(all_results, vendor_name, category)
+    if not selected_urls:
+        logger.info("No suitable URLs selected for '%s'", vendor_name)
+        return ScrapedVendorData(
+            vendor_name=vendor_name,
+            description="No suitable URLs found in search results.",
+            confidence=0.0,
+        )
+
+    # Step 3: Crawl selected URLs and extract with LLM
+    best_result: ScrapedVendorData | None = None
     browser_config = BrowserConfig(
         headless=settings.scraper_browser_headless,
         verbose=settings.scraper_verbose,
@@ -770,81 +761,42 @@ async def scrape_vendor_deep(
 
     try:
         async with AsyncWebCrawler(config=browser_config) as crawler:
-            for url, _body, strategy_type in search_tasks:
-                result = await _crawl_url(crawler, url)
-                if not result:
+            for url in selected_urls:
+                crawl_result = await _crawl_url(crawler, url)
+                if not crawl_result:
                     continue
 
-                data.sources.append(url)
-                page_text = _extract_from_crawl_result(result, data, strategy_type, vendor_name=vendor_name)
-                if page_text:
-                    all_texts.append(page_text)
+                # Prefer Crawl4AI markdown, fall back to stripped HTML
+                markdown = ""
+                if crawl_result.markdown and len(crawl_result.markdown.strip()) > 50:
+                    markdown = crawl_result.markdown
+                elif crawl_result.html:
+                    markdown = re.sub(r"<[^>]+>", "", crawl_result.html)[:5000]
+
+                if not markdown:
+                    continue
+
+                # Step 4: LLM extraction
+                extracted = await _extract_with_llm(markdown, vendor_name, category, url)
+
+                # Keep the result with higher confidence
+                if best_result is None or extracted.confidence > best_result.confidence:
+                    best_result = extracted
     except Exception as e:
-        logger.warning("Crawl4AI browser session failed: %s — falling back to requests", e)
-        # Fallback: use requests for URLs if browser fails entirely
-        for url, _body, strategy_type in search_tasks:
-            try:
-                headers = {"User-Agent": settings.scraper_user_agent}
-                resp = requests.get(url, timeout=settings.scraper_timeout, headers=headers)
-                if not resp.ok:
-                    continue
-                data.sources.append(url)
-                soup = BeautifulSoup(resp.text, "html.parser")
+        logger.warning("Crawl4AI browser session failed for '%s': %s", vendor_name, e)
 
-                structured = _extract_structured_data(soup)
-                if "price" in structured and data.price is None:
-                    price_val = structured["price"]
-                    if price_val and price_val < _PRICE_SANITY_MAX:
-                        data.price = price_val
-                        data.price_sources.append(url)
-                if "rating" in structured and not data.review_rating:
-                    data.review_rating = structured["rating"]
-
-                page_specs = _extract_spec_tables(soup)
-                for k, v in page_specs.items():
-                    if k not in data.specs:
-                        data.specs[k] = v
-
-                if data.price is None:
-                    page_price = _extract_pricing(soup)
-                    if page_price and page_price < _PRICE_SANITY_MAX:
-                        data.price = page_price
-                        data.price_sources.append(url)
-
-                if strategy_type == "reviews":
-                    _extract_review_data(soup, data)
-                _extract_pros_cons(soup, data, vendor_name=vendor_name)
-                if not data.warranty_info:
-                    _extract_warranty(soup, data)
-
-                clean = _clean_page_text(soup)
-                if clean:
-                    all_texts.append(clean)
-            except Exception as req_err:
-                logger.debug("Fallback GET failed for %s: %s", url, req_err)
-
-    # Sanitize all extracted data before computing confidence
-    data.specs = sanitize_dict(data.specs)
-    data.pros = [s for p in data.pros if (s := sanitize_text(p, 200))]
-    data.cons = [s for c in data.cons if (s := sanitize_text(c, 200))]
-    data.review_snippets = [s for r in data.review_snippets if (s := sanitize_text(r, 300))]
-    if data.review_rating:
-        data.review_rating = sanitize_text(data.review_rating, 100)
-    if data.warranty_info:
-        data.warranty_info = sanitize_text(data.warranty_info, 150)
-
-    # Compile raw text (sanitized)
-    data.raw_text = sanitize_text("\n\n---\n\n".join(all_texts), max_length=10000)
-
-    # Compute confidence
-    data.compute_confidence()
+    if best_result is None:
+        return ScrapedVendorData(
+            vendor_name=vendor_name,
+            description="Failed to crawl selected URLs.",
+            confidence=0.0,
+        )
 
     logger.info(
-        "Deep scrape for '%s': %d sources, %d specs, price=%s, confidence=%.2f",
-        vendor_name, len(data.sources), len(data.specs), data.price, data.confidence,
+        "Deep scrape for '%s': source=%s, confidence=%.2f",
+        vendor_name, best_result.source_url, best_result.confidence,
     )
-
-    return data
+    return best_result
 
 
 # ---------------------------------------------------------------------------
