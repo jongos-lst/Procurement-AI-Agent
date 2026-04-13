@@ -4,14 +4,24 @@ from unittest.mock import patch, MagicMock, AsyncMock
 import pytest
 from app.services.web_scraper import (
     ScrapedVendorData,
-    _select_best_urls,
     _extract_with_llm,
+    _discover_urls,
+    _probe_vendor_domain,
+    _probe_subpages,
+    _fetch_jina,
+    _fetch_url,
+    _merge_vendor_data,
+    clean_markdown_for_llm,
     scrape_vendor_deep,
     scrape_vendor_info,
     sanitize_text,
     sanitize_dict,
 )
 
+
+# ---------------------------------------------------------------------------
+# ScrapedVendorData model
+# ---------------------------------------------------------------------------
 
 class TestScrapedVendorData:
     def test_default_values(self):
@@ -42,9 +52,9 @@ class TestScrapedVendorData:
         assert len(data.strengths) == 2
         assert data.confidence == 0.85
 
-    def test_confidence_clamped(self):
+    def test_confidence_stores_raw(self):
         data = ScrapedVendorData(confidence=1.5)
-        assert data.confidence == 1.5  # model stores raw, extraction clamps
+        assert data.confidence == 1.5  # model stores raw; extraction clamps
 
     def test_is_pydantic_model(self):
         data = ScrapedVendorData(vendor_name="Test")
@@ -52,79 +62,332 @@ class TestScrapedVendorData:
         dumped = data.model_dump()
         assert dumped["vendor_name"] == "Test"
 
+    def test_new_fields_defaults(self):
+        data = ScrapedVendorData()
+        assert data.price_numeric is None
+        assert data.specs == {}
+        assert data.review_summary is None
 
-class TestSelectBestUrls:
-    def test_selects_urls_from_llm_response(self):
-        mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(
-            content='[{"url": "https://aws.amazon.com/ec2", "reason": "Official product page"}]'
-        ))
+    def test_new_fields_populated(self):
+        data = ScrapedVendorData(
+            vendor_name="Dell Latitude 5550",
+            price_numeric=1299.99,
+            specs={"Processor": "Intel Core i7", "RAM": "16GB"},
+            review_summary="4.2/5 across 847 reviews",
+        )
+        assert data.price_numeric == 1299.99
+        assert data.specs["RAM"] == "16GB"
+        assert data.review_summary == "4.2/5 across 847 reviews"
 
-        search_results = [
-            {"href": "https://aws.amazon.com/ec2", "title": "Amazon EC2", "body": "Cloud compute"},
-            {"href": "https://gartner.com/reviews/aws", "title": "Gartner Reviews", "body": "Peer reviews"},
-            {"href": "https://blog.example.com/aws", "title": "AWS Blog", "body": "Some blog"},
+
+# ---------------------------------------------------------------------------
+# Markdown cleaning
+# ---------------------------------------------------------------------------
+
+class TestCleanMarkdownForLlm:
+    def test_removes_nav_links(self):
+        md = "# Product\n* [Home](/) \n* [About](/about)\n* [Blog](/blog)\n* [Docs](/docs)\n* [Pricing](/pricing)\nThe product is great."
+        result = clean_markdown_for_llm(md)
+        assert "The product is great." in result
+        # Nav links with >3 consecutive should be removed
+        assert "[Pricing](/pricing)" not in result
+
+    def test_removes_cookie_banners(self):
+        md = "# Product\nGreat features here.\nWe use cookies. Accept all cookies to continue."
+        result = clean_markdown_for_llm(md)
+        assert "cookie" not in result.lower()
+        assert "Great features here." in result
+
+    def test_removes_signup_ctas(self):
+        md = "# Product\nEnterprise monitoring platform.\nSign up for free today!"
+        result = clean_markdown_for_llm(md)
+        assert "Sign up" not in result
+
+    def test_removes_image_only_lines(self):
+        md = "# Title\n![Logo](https://example.com/logo.png)\nActual content here."
+        result = clean_markdown_for_llm(md)
+        assert "![Logo]" not in result
+        assert "Actual content here." in result
+
+    def test_preserves_substantive_content(self):
+        md = "# Datadog Cloud Monitoring\n\nDatadog provides full-stack observability with infrastructure monitoring, APM, and log management.\n\n## Features\n- Real-time monitoring\n- Alert management"
+        result = clean_markdown_for_llm(md)
+        assert "Datadog provides full-stack observability" in result
+        assert "Real-time monitoring" in result
+
+    def test_truncates_to_max_length(self):
+        md = "x" * 10000
+        result = clean_markdown_for_llm(md, max_length=500)
+        assert len(result) <= 500
+
+    def test_collapses_blank_lines(self):
+        md = "Line 1\n\n\n\n\nLine 2"
+        result = clean_markdown_for_llm(md)
+        assert "\n\n\n" not in result
+
+    def test_removes_short_fragments(self):
+        md = "# Title\nOK\nYes\nThe product offers comprehensive monitoring."
+        result = clean_markdown_for_llm(md)
+        assert "The product offers comprehensive monitoring." in result
+        # Short fragments like "OK" and "Yes" (< 15 chars) should be removed
+        lines = [l.strip() for l in result.split("\n") if l.strip()]
+        assert "OK" not in lines
+        assert "Yes" not in lines
+
+
+# ---------------------------------------------------------------------------
+# Domain probing
+# ---------------------------------------------------------------------------
+
+class TestProbeVendorDomain:
+    def test_finds_known_domain(self):
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = "https://slack.com/"
+
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_probe_vendor_domain("Slack"))
+
+        assert result == "https://slack.com/"
+
+    def test_uses_special_domains(self):
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = "https://www.datadoghq.com"
+
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_probe_vendor_domain("Datadog"))
+
+        mock_client.head.assert_called_with("https://www.datadoghq.com")
+        assert result == "https://www.datadoghq.com"
+
+    def test_returns_none_on_all_failures(self):
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(side_effect=Exception("Connection refused"))
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_probe_vendor_domain("NonexistentVendor12345"))
+
+        assert result is None
+
+    def test_skips_404_responses(self):
+        mock_response = MagicMock()
+        mock_response.status_code = 404
+        mock_response.url = "https://notfound.com"
+
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_probe_vendor_domain("notfound"))
+
+        assert result is None
+
+
+# ---------------------------------------------------------------------------
+# URL discovery
+# ---------------------------------------------------------------------------
+
+class TestProbeSubpages:
+    def test_finds_pricing_and_features(self):
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = "https://slack.com/pricing"
+
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            results = asyncio.run(_probe_subpages("https://slack.com/"))
+
+        # Should try /pricing, /features, /product, /plans
+        assert len(results) == 4
+
+    def test_filters_404_responses(self):
+        ok_resp = MagicMock()
+        ok_resp.status_code = 200
+        ok_resp.url = "https://vendor.com/pricing"
+        not_found = MagicMock()
+        not_found.status_code = 404
+
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(side_effect=[ok_resp, not_found, not_found, not_found])
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            results = asyncio.run(_probe_subpages("https://vendor.com"))
+
+        assert len(results) == 1
+
+    def test_handles_connection_errors(self):
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(side_effect=Exception("Connection refused"))
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            results = asyncio.run(_probe_subpages("https://vendor.com"))
+
+        assert results == []
+
+
+class TestDiscoverUrls:
+    def test_returns_probed_url_first(self):
+        with patch("app.services.web_scraper._probe_vendor_domain",
+                    return_value="https://slack.com/"), \
+             patch("app.services.web_scraper._probe_subpages", return_value=[]), \
+             patch("app.services.web_scraper._search_ddg", return_value=[]):
+            urls = asyncio.run(_discover_urls("Slack", "Communication"))
+
+        assert urls[0] == "https://slack.com/"
+
+    def test_includes_subpage_probes(self):
+        with patch("app.services.web_scraper._probe_vendor_domain",
+                    return_value="https://slack.com/"), \
+             patch("app.services.web_scraper._probe_subpages",
+                    return_value=["https://slack.com/pricing", "https://slack.com/features"]), \
+             patch("app.services.web_scraper._search_ddg", return_value=[]):
+            urls = asyncio.run(_discover_urls("Slack", "Communication"))
+
+        assert "https://slack.com/" in urls
+        assert "https://slack.com/pricing" in urls
+        assert "https://slack.com/features" in urls
+
+    def test_adds_ddg_results(self):
+        ddg_results = [
+            {"href": "https://slack.com/integrations", "title": "Integrations"},
+            {"href": "https://blog.example.com/slack-review", "title": "Review"},
         ]
+        with patch("app.services.web_scraper._probe_vendor_domain",
+                    return_value="https://slack.com/"), \
+             patch("app.services.web_scraper._probe_subpages", return_value=[]), \
+             patch("app.services.web_scraper._search_ddg", return_value=ddg_results):
+            urls = asyncio.run(_discover_urls("Slack", "Communication"))
 
-        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            urls = asyncio.run(_select_best_urls(search_results, "AWS EC2", "Cloud"))
+        assert "https://slack.com/" in urls
+        assert "https://slack.com/integrations" in urls
 
-        assert urls == ["https://aws.amazon.com/ec2"]
-        mock_llm.ainvoke.assert_called_once()
+    def test_caps_at_four_urls(self):
+        ddg_results = [
+            {"href": f"https://example{i}.com", "title": f"R{i}"} for i in range(10)
+        ]
+        with patch("app.services.web_scraper._probe_vendor_domain",
+                    return_value="https://vendor.com/"), \
+             patch("app.services.web_scraper._probe_subpages", return_value=[]), \
+             patch("app.services.web_scraper._search_ddg", return_value=ddg_results):
+            urls = asyncio.run(_discover_urls("Vendor", "Category"))
 
-    def test_returns_empty_for_no_results(self):
-        urls = asyncio.run(_select_best_urls([], "AWS", "Cloud"))
+        assert len(urls) <= 4
+
+    def test_handles_no_domain_no_search(self):
+        with patch("app.services.web_scraper._probe_vendor_domain", return_value=None), \
+             patch("app.services.web_scraper._search_ddg", return_value=[]):
+            urls = asyncio.run(_discover_urls("Unknown", "Category"))
+
         assert urls == []
 
-    def test_fallback_on_llm_failure(self):
-        mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(side_effect=RuntimeError("LLM down"))
 
-        search_results = [
-            {"href": "https://example.com/product", "title": "Product", "body": "Info"},
-        ]
+# ---------------------------------------------------------------------------
+# Jina Reader fetching
+# ---------------------------------------------------------------------------
 
-        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            urls = asyncio.run(_select_best_urls(search_results, "Test", "Category"))
+class TestFetchJina:
+    def test_returns_markdown_on_success(self):
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.text = "# Product Page\nGreat product content with enough text to pass the minimum length check requirement for Jina Reader validation."
 
-        assert urls == ["https://example.com/product"]
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
 
-    def test_handles_markdown_wrapped_json(self):
-        mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(
-            content='```json\n[{"url": "https://example.com", "reason": "Best match"}]\n```'
-        ))
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_fetch_jina("https://example.com"))
 
-        search_results = [
-            {"href": "https://example.com", "title": "Example", "body": "Info"},
-        ]
+        assert result is not None
+        assert "Great product content" in result
 
-        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            urls = asyncio.run(_select_best_urls(search_results, "Test", "Cat"))
+    def test_returns_none_on_error(self):
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=Exception("Timeout"))
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
 
-        assert urls == ["https://example.com"]
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_fetch_jina("https://example.com"))
 
-    def test_limits_to_two_urls(self):
-        mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(
-            content=json.dumps([
-                {"url": "https://a.com", "reason": "r1"},
-                {"url": "https://b.com", "reason": "r2"},
-                {"url": "https://c.com", "reason": "r3"},
-            ])
-        ))
+        assert result is None
 
-        search_results = [
-            {"href": "https://a.com", "title": "A", "body": "a"},
-            {"href": "https://b.com", "title": "B", "body": "b"},
-            {"href": "https://c.com", "title": "C", "body": "c"},
-        ]
+    def test_returns_none_on_short_response(self):
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.text = "short"  # Less than 100 chars
 
-        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            urls = asyncio.run(_select_best_urls(search_results, "Test", "Cat"))
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
 
-        assert len(urls) <= 2
+        with patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_fetch_jina("https://example.com"))
 
+        assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Fetch with fallback
+# ---------------------------------------------------------------------------
+
+class TestFetchUrl:
+    def test_prefers_jina(self):
+        with patch("app.services.web_scraper._fetch_jina",
+                    return_value="# Jina content"), \
+             patch("app.services.web_scraper._fetch_crawl4ai") as mock_crawl:
+            md, source = asyncio.run(_fetch_url("https://example.com"))
+
+        assert md == "# Jina content"
+        assert source == "jina"
+        mock_crawl.assert_not_called()
+
+    def test_falls_back_to_crawl4ai(self):
+        with patch("app.services.web_scraper._fetch_jina", return_value=None), \
+             patch("app.services.web_scraper._fetch_crawl4ai",
+                    return_value="# Crawl4AI content"):
+            md, source = asyncio.run(_fetch_url("https://example.com"))
+
+        assert md == "# Crawl4AI content"
+        assert source == "crawl4ai"
+
+    def test_returns_none_when_both_fail(self):
+        with patch("app.services.web_scraper._fetch_jina", return_value=None), \
+             patch("app.services.web_scraper._fetch_crawl4ai", return_value=None):
+            md, source = asyncio.run(_fetch_url("https://example.com"))
+
+        assert md is None
+        assert source == ""
+
+
+# ---------------------------------------------------------------------------
+# LLM extraction
+# ---------------------------------------------------------------------------
 
 class TestExtractWithLlm:
     def test_extracts_structured_data(self):
@@ -142,230 +405,210 @@ class TestExtractWithLlm:
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_extract_with_llm(
                 "# AWS EC2\nCloud compute service with global reach...",
-                "AWS EC2",
-                "Cloud Computing",
-                "https://aws.amazon.com/ec2",
+                "AWS EC2", "Cloud Computing", "https://aws.amazon.com/ec2",
             ))
 
         assert isinstance(result, ScrapedVendorData)
         assert result.vendor_name == "AWS EC2"
-        assert result.source_url == "https://aws.amazon.com/ec2"
         assert result.description == "AWS EC2 provides resizable cloud compute capacity."
         assert len(result.strengths) == 2
-        assert len(result.weaknesses) == 1
-        assert result.pricing_info == "Pay-as-you-go, starts at $0.0058/hr"
         assert result.confidence == 0.9
 
-    def test_returns_empty_on_llm_failure(self):
+    def test_returns_empty_on_all_retries_failed(self):
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(side_effect=RuntimeError("LLM error"))
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_extract_with_llm(
-                "Some markdown content",
-                "TestVendor",
-                "Category",
-                "https://example.com",
+                "Some markdown", "TestVendor", "Category", "https://example.com",
+                max_retries=1,
             ))
 
         assert isinstance(result, ScrapedVendorData)
-        assert result.vendor_name == "TestVendor"
-        assert result.source_url == "https://example.com"
         assert result.confidence == 0.0
         assert result.strengths == []
 
+    def test_retries_on_empty_response(self):
+        good_response = json.dumps({
+            "description": "Good product", "strengths": ["Fast"],
+            "weaknesses": [], "pricing_info": None,
+            "use_cases": [], "confidence": 0.8,
+        })
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(side_effect=[
+            MagicMock(content=""),  # Empty first attempt
+            MagicMock(content=good_response),  # Success on retry
+        ])
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(_extract_with_llm(
+                "content", "V", "C", "https://x.com", max_retries=1,
+            ))
+
+        assert result.description == "Good product"
+        assert result.confidence == 0.8
+
     def test_clamps_confidence_to_valid_range(self):
         llm_response = json.dumps({
-            "description": "Test product",
-            "strengths": [],
-            "weaknesses": [],
-            "pricing_info": None,
-            "use_cases": [],
-            "confidence": 1.5,
+            "description": "Test", "strengths": [], "weaknesses": [],
+            "pricing_info": None, "use_cases": [], "confidence": 1.5,
         })
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            result = asyncio.run(_extract_with_llm("content", "V", "C", "https://x.com"))
+            result = asyncio.run(_extract_with_llm("c", "V", "C", "https://x.com"))
 
         assert result.confidence == 1.0
 
     def test_caps_strengths_at_five(self):
         llm_response = json.dumps({
-            "description": "Product",
-            "strengths": ["s1", "s2", "s3", "s4", "s5", "s6", "s7"],
-            "weaknesses": [],
-            "pricing_info": None,
-            "use_cases": [],
-            "confidence": 0.7,
+            "description": "P", "strengths": [f"s{i}" for i in range(8)],
+            "weaknesses": [], "pricing_info": None, "use_cases": [], "confidence": 0.7,
         })
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            result = asyncio.run(_extract_with_llm("content", "V", "C", "https://x.com"))
+            result = asyncio.run(_extract_with_llm("c", "V", "C", "https://x.com"))
 
         assert len(result.strengths) <= 5
 
     def test_handles_markdown_wrapped_json(self):
-        llm_response = '```json\n{"description": "Test", "strengths": [], "weaknesses": [], "pricing_info": null, "use_cases": [], "confidence": 0.5}\n```'
+        content = '```json\n{"description": "Test", "strengths": [], "weaknesses": [], "pricing_info": null, "use_cases": [], "confidence": 0.5}\n```'
         mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=content))
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            result = asyncio.run(_extract_with_llm("content", "V", "C", "https://x.com"))
+            result = asyncio.run(_extract_with_llm("c", "V", "C", "https://x.com"))
 
         assert result.description == "Test"
         assert result.confidence == 0.5
 
 
 # ---------------------------------------------------------------------------
-# Async scrape_vendor_deep
+# Data merging
+# ---------------------------------------------------------------------------
+
+class TestMergeVendorData:
+    def test_primary_takes_precedence(self):
+        primary = ScrapedVendorData(
+            vendor_name="Slack",
+            source_url="https://slack.com",
+            description="Primary description",
+            strengths=["Fast messaging"],
+            confidence=0.9,
+        )
+        secondary = ScrapedVendorData(
+            vendor_name="Slack",
+            source_url="https://slack.com/pricing",
+            description="Secondary description",
+            strengths=["Good integrations"],
+            pricing_info="$8.75/user/mo",
+            confidence=0.7,
+        )
+
+        merged = _merge_vendor_data(primary, secondary)
+        assert merged.description == "Primary description"
+        assert merged.strengths == ["Fast messaging"]
+        assert merged.pricing_info == "$8.75/user/mo"  # Filled from secondary
+        assert merged.confidence == 0.9  # Max of both
+
+    def test_fills_gaps_from_secondary(self):
+        primary = ScrapedVendorData(
+            vendor_name="V", source_url="https://v.com",
+            description="Main product", confidence=0.8,
+        )
+        secondary = ScrapedVendorData(
+            vendor_name="V", source_url="https://v.com/pricing",
+            weaknesses=["Expensive"], pricing_info="$99/mo",
+            confidence=0.6,
+        )
+
+        merged = _merge_vendor_data(primary, secondary)
+        assert merged.description == "Main product"
+        assert merged.weaknesses == ["Expensive"]
+        assert merged.pricing_info == "$99/mo"
+        assert merged.confidence == 0.8
+
+
+# ---------------------------------------------------------------------------
+# Full pipeline: scrape_vendor_deep
 # ---------------------------------------------------------------------------
 
 class TestScrapeVendorDeep:
     def test_full_pipeline(self):
-        """Search -> LLM URL selection -> Crawl -> LLM extraction."""
-        mock_ddg_results = [
-            {"href": "https://aws.amazon.com/ec2", "title": "Amazon EC2", "body": "Scalable cloud compute"},
-            {"href": "https://gartner.com/reviews/aws", "title": "Gartner", "body": "Peer reviews"},
-        ]
-
-        url_selection_response = MagicMock(
-            content='[{"url": "https://aws.amazon.com/ec2", "reason": "Official page"}]'
-        )
-
-        extraction_response = MagicMock(content=json.dumps({
-            "description": "Amazon EC2 provides scalable compute capacity in the cloud.",
-            "strengths": ["Auto-scaling", "Global availability"],
-            "weaknesses": ["Complex pricing"],
-            "pricing_info": "Pay-as-you-go",
-            "use_cases": ["Web hosting"],
-            "confidence": 0.85,
-        }))
-
-        mock_crawl_result = MagicMock()
-        mock_crawl_result.success = True
-        mock_crawl_result.markdown = "# Amazon EC2\nScalable compute capacity..."
-        mock_crawl_result.html = "<html><body>Amazon EC2</body></html>"
-
-        mock_crawler = AsyncMock()
-        mock_crawler.arun = AsyncMock(return_value=mock_crawl_result)
-        mock_crawler.__aenter__ = AsyncMock(return_value=mock_crawler)
-        mock_crawler.__aexit__ = AsyncMock(return_value=False)
-
+        extracted = json.dumps({
+            "description": "Slack connects teams.",
+            "strengths": ["Fast", "Integrations"],
+            "weaknesses": ["Pricing"],
+            "pricing_info": "$8.75/user/mo",
+            "use_cases": ["Team chat"],
+            "confidence": 0.9,
+        })
         mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(side_effect=[url_selection_response, extraction_response])
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=extracted))
 
-        with patch("app.services.web_scraper._search_ddg", return_value=mock_ddg_results), \
-             patch("crawl4ai.AsyncWebCrawler", return_value=mock_crawler), \
+        with patch("app.services.web_scraper._discover_urls",
+                    return_value=["https://slack.com/"]), \
+             patch("app.services.web_scraper._fetch_url",
+                    return_value=("# Slack\nTeam messaging platform with channels.", "jina")), \
              patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            result = asyncio.run(scrape_vendor_deep("AWS EC2", "Cloud Computing"))
+            result = asyncio.run(scrape_vendor_deep("Slack", "Communication"))
 
         assert isinstance(result, ScrapedVendorData)
-        assert result.vendor_name == "AWS EC2"
-        assert result.source_url == "https://aws.amazon.com/ec2"
-        assert result.description is not None
-        assert len(result.strengths) > 0
-        assert result.confidence > 0.5
+        assert result.vendor_name == "Slack"
+        assert result.description == "Slack connects teams."
+        assert result.confidence == 0.9
 
-    def test_no_search_results(self):
-        with patch("app.services.web_scraper._search_ddg", return_value=[]):
-            result = asyncio.run(scrape_vendor_deep("UnknownVendor", "Unknown"))
+    def test_no_urls_returns_empty(self):
+        with patch("app.services.web_scraper._discover_urls", return_value=[]):
+            result = asyncio.run(scrape_vendor_deep("Unknown", "Category"))
 
-        assert isinstance(result, ScrapedVendorData)
-        assert result.vendor_name == "UnknownVendor"
         assert result.confidence == 0.0
-        assert result.description == "No reliable web source found."
+        assert "No web source" in (result.description or "")
 
-    def test_crawl_failure_returns_empty(self):
-        mock_ddg_results = [
-            {"href": "https://example.com/product", "title": "Product", "body": "Info"},
-        ]
-        url_selection_response = MagicMock(
-            content='[{"url": "https://example.com/product", "reason": "Only option"}]'
-        )
-
-        mock_crawler = AsyncMock()
-        mock_crawler.arun = AsyncMock(return_value=None)
-        mock_crawler.__aenter__ = AsyncMock(return_value=mock_crawler)
-        mock_crawler.__aexit__ = AsyncMock(return_value=False)
-
-        mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(return_value=url_selection_response)
-
-        with patch("app.services.web_scraper._search_ddg", return_value=mock_ddg_results), \
-             patch("crawl4ai.AsyncWebCrawler", return_value=mock_crawler), \
-             patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+    def test_fetch_failure_returns_empty(self):
+        with patch("app.services.web_scraper._discover_urls",
+                    return_value=["https://example.com"]), \
+             patch("app.services.web_scraper._fetch_url",
+                    return_value=(None, "")):
             result = asyncio.run(scrape_vendor_deep("TestVendor", "Category"))
 
-        assert isinstance(result, ScrapedVendorData)
         assert result.confidence == 0.0
 
-    def test_browser_crash_returns_empty(self):
-        mock_ddg_results = [
-            {"href": "https://example.com", "title": "Ex", "body": "Info"},
-        ]
-        url_selection_response = MagicMock(
-            content='[{"url": "https://example.com", "reason": "Only option"}]'
-        )
-
-        mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(return_value=url_selection_response)
-
-        with patch("app.services.web_scraper._search_ddg", return_value=mock_ddg_results), \
-             patch("crawl4ai.AsyncWebCrawler", side_effect=RuntimeError("Browser crashed")), \
-             patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            result = asyncio.run(scrape_vendor_deep("TestVendor", "Category"))
-
-        assert isinstance(result, ScrapedVendorData)
-        assert result.confidence == 0.0
-
-    def test_picks_highest_confidence_from_multiple_urls(self):
-        mock_ddg_results = [
-            {"href": "https://a.com", "title": "A", "body": "a"},
-            {"href": "https://b.com", "title": "B", "body": "b"},
-        ]
-        url_selection_response = MagicMock(
-            content='[{"url": "https://a.com", "reason": "r1"}, {"url": "https://b.com", "reason": "r2"}]'
-        )
-
-        low_conf = json.dumps({
-            "description": "Low confidence page",
-            "strengths": [], "weaknesses": [],
-            "pricing_info": None, "use_cases": [], "confidence": 0.3,
+    def test_merges_multiple_pages(self):
+        main_extracted = json.dumps({
+            "description": "Main page description",
+            "strengths": ["Feature A"], "weaknesses": [],
+            "pricing_info": None, "use_cases": ["Use 1"],
+            "confidence": 0.8,
         })
-        high_conf = json.dumps({
-            "description": "High confidence official page",
-            "strengths": ["Great feature"], "weaknesses": [],
-            "pricing_info": "$99/mo", "use_cases": ["SaaS"], "confidence": 0.9,
+        pricing_extracted = json.dumps({
+            "description": "Pricing page",
+            "strengths": [], "weaknesses": ["Expensive"],
+            "pricing_info": "$99/mo", "use_cases": [],
+            "confidence": 0.6,
         })
-
-        mock_crawl_result = MagicMock()
-        mock_crawl_result.success = True
-        mock_crawl_result.markdown = "Some page content with enough length to be valid text"
-        mock_crawl_result.html = "<html>content</html>"
-
-        mock_crawler = AsyncMock()
-        mock_crawler.arun = AsyncMock(return_value=mock_crawl_result)
-        mock_crawler.__aenter__ = AsyncMock(return_value=mock_crawler)
-        mock_crawler.__aexit__ = AsyncMock(return_value=False)
 
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(side_effect=[
-            url_selection_response,
-            MagicMock(content=low_conf),
-            MagicMock(content=high_conf),
+            MagicMock(content=main_extracted),
+            MagicMock(content=pricing_extracted),
         ])
 
-        with patch("app.services.web_scraper._search_ddg", return_value=mock_ddg_results), \
-             patch("crawl4ai.AsyncWebCrawler", return_value=mock_crawler), \
-             patch("app.services.web_scraper.get_llm", return_value=mock_llm):
-            result = asyncio.run(scrape_vendor_deep("TestVendor", "Category"))
+        with patch("app.services.web_scraper._discover_urls",
+                    return_value=["https://v.com/", "https://v.com/pricing"]), \
+             patch("app.services.web_scraper._fetch_url",
+                    return_value=("# Content page", "jina")), \
+             patch("app.services.web_scraper.get_llm", return_value=mock_llm), \
+             patch("app.services.web_scraper.settings") as mock_settings:
+            mock_settings.scraper_rate_limit = 0
+            result = asyncio.run(scrape_vendor_deep("Vendor", "Category"))
 
-        assert result.confidence == 0.9
-        assert result.description == "High confidence official page"
+        assert result.description == "Main page description"
+        assert result.pricing_info == "$99/mo"  # Merged from pricing page
+        assert result.confidence == 0.8
 
 
 # ---------------------------------------------------------------------------
