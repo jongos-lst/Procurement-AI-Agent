@@ -266,6 +266,49 @@ async def _probe_subpages(base_url: str) -> list[str]:
     return found
 
 
+async def _llm_resolve_domain(vendor_name: str, category: str) -> str | None:
+    """Ask the LLM for the vendor's official website domain, then validate via HEAD probe.
+
+    This handles multi-word brands (e.g. "Google Cloud Platform" -> cloud.google.com)
+    that fail with simple domain-guessing heuristics.
+    """
+    try:
+        from langchain_core.messages import HumanMessage
+
+        llm = get_llm(streaming=False, temperature=0, json_mode=True)
+        prompt = (
+            f'What is the official website domain for "{vendor_name}" ({category})? '
+            'Return ONLY a JSON object: {"domain": "example.com"}'
+        )
+        result = await llm.ainvoke([HumanMessage(content=prompt)])
+        content = result.content.strip()
+
+        # Strip markdown fences if present
+        if "```json" in content:
+            content = content.split("```json")[1].split("```")[0]
+        elif "```" in content:
+            content = content.split("```")[1].split("```")[0]
+
+        parsed = json.loads(content.strip())
+        domain = parsed.get("domain", "").strip().strip("/")
+        if not domain:
+            return None
+
+        # Validate via HEAD probe
+        url = f"https://{domain}" if not domain.startswith("http") else domain
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+            resp = await client.head(url)
+            if resp.status_code < 400:
+                final_url = str(resp.url)
+                logger.info("LLM domain lookup: '%s' -> %s (validated)", vendor_name, final_url)
+                return final_url
+
+        logger.debug("LLM domain lookup: '%s' -> %s (unreachable)", vendor_name, domain)
+    except Exception as e:
+        logger.debug("LLM domain lookup failed for '%s': %s", vendor_name, e)
+    return None
+
+
 async def _discover_urls(vendor_name: str, category: str) -> list[str]:
     """Find the best URLs for a vendor: domain probe + subpage probe + DDG search.
 

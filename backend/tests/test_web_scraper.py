@@ -8,6 +8,7 @@ from app.services.web_scraper import (
     _discover_urls,
     _probe_vendor_domain,
     _probe_subpages,
+    _llm_resolve_domain,
     _fetch_jina,
     _fetch_url,
     _merge_vendor_data,
@@ -246,6 +247,87 @@ class TestProbeSubpages:
             results = asyncio.run(_probe_subpages("https://vendor.com"))
 
         assert results == []
+
+
+class TestLlmResolveDomain:
+    def test_returns_valid_domain(self):
+        """LLM returns a valid domain that passes HEAD probe."""
+        llm_response = '{"domain": "cloud.google.com"}'
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = "https://cloud.google.com/"
+
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm), \
+             patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_llm_resolve_domain("Google Cloud Platform", "Cloud Computing"))
+
+        assert result == "https://cloud.google.com/"
+
+    def test_returns_none_on_unreachable_domain(self):
+        """LLM returns a domain but HEAD probe fails."""
+        llm_response = '{"domain": "nonexistent-domain.com"}'
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(side_effect=Exception("Connection refused"))
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm), \
+             patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_llm_resolve_domain("FakeVendor", "Category"))
+
+        assert result is None
+
+    def test_returns_none_on_llm_failure(self):
+        """LLM call fails entirely."""
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(side_effect=RuntimeError("LLM error"))
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(_llm_resolve_domain("Vendor", "Category"))
+
+        assert result is None
+
+    def test_returns_none_on_invalid_json(self):
+        """LLM returns non-JSON response."""
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content="not json"))
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(_llm_resolve_domain("Vendor", "Category"))
+
+        assert result is None
+
+    def test_handles_markdown_wrapped_json(self):
+        """LLM wraps JSON in markdown fences."""
+        llm_response = '```json\n{"domain": "lenovo.com"}\n```'
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.url = "https://www.lenovo.com/"
+
+        mock_client = AsyncMock()
+        mock_client.head = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm), \
+             patch("app.services.web_scraper.httpx.AsyncClient", return_value=mock_client):
+            result = asyncio.run(_llm_resolve_domain("Lenovo ThinkPad T14", "Laptops"))
+
+        assert result == "https://www.lenovo.com/"
 
 
 class TestDiscoverUrls:
