@@ -338,7 +338,8 @@ class TestLlmResolveDomain:
 
 class TestDiscoverUrls:
     def test_returns_probed_url_first(self):
-        with patch("app.services.web_scraper._probe_vendor_domain",
+        with patch("app.services.web_scraper._llm_resolve_domain", return_value=None), \
+             patch("app.services.web_scraper._probe_vendor_domain",
                     return_value="https://slack.com/"), \
              patch("app.services.web_scraper._probe_subpages", return_value=[]), \
              patch("app.services.web_scraper._search_ddg", return_value=[]):
@@ -347,7 +348,8 @@ class TestDiscoverUrls:
         assert urls[0] == "https://slack.com/"
 
     def test_includes_subpage_probes(self):
-        with patch("app.services.web_scraper._probe_vendor_domain",
+        with patch("app.services.web_scraper._llm_resolve_domain", return_value=None), \
+             patch("app.services.web_scraper._probe_vendor_domain",
                     return_value="https://slack.com/"), \
              patch("app.services.web_scraper._probe_subpages",
                     return_value=["https://slack.com/pricing", "https://slack.com/features"]), \
@@ -363,7 +365,8 @@ class TestDiscoverUrls:
             {"href": "https://slack.com/integrations", "title": "Integrations"},
             {"href": "https://blog.example.com/slack-review", "title": "Review"},
         ]
-        with patch("app.services.web_scraper._probe_vendor_domain",
+        with patch("app.services.web_scraper._llm_resolve_domain", return_value=None), \
+             patch("app.services.web_scraper._probe_vendor_domain",
                     return_value="https://slack.com/"), \
              patch("app.services.web_scraper._probe_subpages", return_value=[]), \
              patch("app.services.web_scraper._search_ddg", return_value=ddg_results):
@@ -372,24 +375,65 @@ class TestDiscoverUrls:
         assert "https://slack.com/" in urls
         assert "https://slack.com/integrations" in urls
 
-    def test_caps_at_four_urls(self):
+    def test_caps_at_five_urls(self):
         ddg_results = [
             {"href": f"https://example{i}.com", "title": f"R{i}"} for i in range(10)
         ]
-        with patch("app.services.web_scraper._probe_vendor_domain",
+        with patch("app.services.web_scraper._llm_resolve_domain", return_value=None), \
+             patch("app.services.web_scraper._probe_vendor_domain",
                     return_value="https://vendor.com/"), \
              patch("app.services.web_scraper._probe_subpages", return_value=[]), \
              patch("app.services.web_scraper._search_ddg", return_value=ddg_results):
             urls = asyncio.run(_discover_urls("Vendor", "Category"))
 
-        assert len(urls) <= 4
+        assert len(urls) <= 5
 
     def test_handles_no_domain_no_search(self):
-        with patch("app.services.web_scraper._probe_vendor_domain", return_value=None), \
+        with patch("app.services.web_scraper._llm_resolve_domain", return_value=None), \
+             patch("app.services.web_scraper._probe_vendor_domain", return_value=None), \
              patch("app.services.web_scraper._search_ddg", return_value=[]):
             urls = asyncio.run(_discover_urls("Unknown", "Category"))
 
         assert urls == []
+
+    def test_llm_resolve_domain_called_first(self):
+        """LLM domain lookup is the first strategy."""
+        with patch("app.services.web_scraper._llm_resolve_domain",
+                    return_value="https://cloud.google.com/") as mock_llm, \
+             patch("app.services.web_scraper._probe_subpages", return_value=[]), \
+             patch("app.services.web_scraper._probe_vendor_domain", return_value=None), \
+             patch("app.services.web_scraper._search_ddg", return_value=[]):
+            urls = asyncio.run(_discover_urls("Google Cloud Platform", "Cloud Computing"))
+
+        mock_llm.assert_called_once_with("Google Cloud Platform", "Cloud Computing")
+        assert urls[0] == "https://cloud.google.com/"
+
+    def test_falls_back_to_domain_probe_when_llm_fails(self):
+        """If LLM returns None, fall through to domain probe."""
+        with patch("app.services.web_scraper._llm_resolve_domain", return_value=None), \
+             patch("app.services.web_scraper._probe_vendor_domain",
+                    return_value="https://slack.com/"), \
+             patch("app.services.web_scraper._probe_subpages", return_value=[]), \
+             patch("app.services.web_scraper._search_ddg", return_value=[]):
+            urls = asyncio.run(_discover_urls("Slack", "Communication"))
+
+        assert urls[0] == "https://slack.com/"
+
+    def test_includes_review_ddg_search(self):
+        """DDG review search is included in URL discovery."""
+        review_results = [{"href": "https://techradar.com/reviews/slack", "title": "Slack Review"}]
+        with patch("app.services.web_scraper._llm_resolve_domain", return_value=None), \
+             patch("app.services.web_scraper._probe_vendor_domain",
+                    return_value="https://slack.com/"), \
+             patch("app.services.web_scraper._probe_subpages", return_value=[]), \
+             patch("app.services.web_scraper._search_ddg", side_effect=[
+                 [],  # general search
+                 review_results,  # review search
+                 [],  # pricing search
+             ]):
+            urls = asyncio.run(_discover_urls("Slack", "Communication"))
+
+        assert "https://techradar.com/reviews/slack" in urls
 
 
 # ---------------------------------------------------------------------------

@@ -310,59 +310,81 @@ async def _llm_resolve_domain(vendor_name: str, category: str) -> str | None:
 
 
 async def _discover_urls(vendor_name: str, category: str) -> list[str]:
-    """Find the best URLs for a vendor: domain probe + subpage probe + DDG search.
+    """Find the best URLs for a vendor: LLM domain -> domain probe -> subpages -> DDG.
 
-    Returns up to 4 URLs: official site + pricing/features subpages + DDG supplement.
+    Returns up to 5 URLs: official site + subpages + review + pricing comparison.
     """
     urls: list[str] = []
     seen: set[str] = set()
 
-    # Strategy 1: Direct domain probe (fast, reliable)
-    official_url = await _probe_vendor_domain(vendor_name)
-    if official_url:
-        urls.append(official_url)
-        seen.add(official_url.rstrip("/"))
-        logger.info("Domain probe found: %s", official_url)
+    def _add(url: str) -> bool:
+        norm = url.rstrip("/")
+        if norm not in seen and len(urls) < 5:
+            urls.append(url)
+            seen.add(norm)
+            return True
+        return False
 
-        # Strategy 2: Probe known subpages (/pricing, /features, /product, /plans)
+    # Strategy 1: LLM domain lookup (handles multi-word brands)
+    official_url = await _llm_resolve_domain(vendor_name, category)
+
+    # Strategy 2: Fallback domain probe (pattern-based)
+    if not official_url:
+        official_url = await _probe_vendor_domain(vendor_name)
+
+    if official_url:
+        _add(official_url)
+        logger.info("Official URL found: %s", official_url)
+
+        # Strategy 3: Probe known subpages (/pricing, /features, /product, /plans)
         subpages = await _probe_subpages(official_url)
         for sp in subpages:
-            if sp.rstrip("/") not in seen:
-                urls.append(sp)
-                seen.add(sp.rstrip("/"))
+            _add(sp)
         if subpages:
             logger.info("Subpage probes found: %s", [s.split("/")[-1] for s in subpages])
 
-    # Strategy 3: DDG search for additional pages (only if we need more)
-    if len(urls) < 4:
+    # Strategy 4: DDG search for general pages
+    if len(urls) < 5:
         cat = f" {category}" if category else ""
         query = f'"{vendor_name}"{cat} pricing features'
         results = _search_ddg(query, max_results=5)
 
         for r in results:
             url = r.get("href") or r.get("link", "")
-            if url and url.rstrip("/") not in seen:
+            if url:
                 if official_url and _same_domain(official_url, url):
-                    urls.append(url)
-                elif len(urls) < 4:
-                    urls.append(url)
-                seen.add(url.rstrip("/"))
+                    _add(url)
+                elif len(urls) < 5:
+                    _add(url)
 
-            if len(urls) >= 4:
-                break
+    # Strategy 5: DDG search for reviews
+    if len(urls) < 5:
+        review_query = f'"{vendor_name}" review 2024 2025'
+        for r in _search_ddg(review_query, max_results=3):
+            url = r.get("href") or r.get("link", "")
+            if url:
+                _add(url)
 
-    # Strategy 4: If no official site found, search more broadly
-    if not official_url:
+    # Strategy 6: DDG search for pricing comparison
+    if len(urls) < 5:
+        cat = f" {category}" if category else ""
+        pricing_query = f'"{vendor_name}"{cat} pricing comparison'
+        for r in _search_ddg(pricing_query, max_results=3):
+            url = r.get("href") or r.get("link", "")
+            if url:
+                _add(url)
+
+    # Strategy 7: If no official site found, search more broadly
+    if not official_url and not urls:
         query2 = f'"{vendor_name}" official site'
         results2 = _search_ddg(query2, max_results=3)
         for r in results2:
             url = r.get("href") or r.get("link", "")
-            if url and url.rstrip("/") not in seen:
-                urls.insert(0, url)
-                seen.add(url.rstrip("/"))
+            if url:
+                _add(url)
                 break
 
-    return urls[:4]
+    return urls[:5]
 
 
 def _same_domain(url1: str, url2: str) -> bool:
