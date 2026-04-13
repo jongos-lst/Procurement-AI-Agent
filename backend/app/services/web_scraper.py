@@ -586,6 +586,11 @@ def _merge_vendor_data(primary: ScrapedVendorData, secondary: ScrapedVendorData)
     combined_md = primary.raw_markdown
     if secondary.raw_markdown and secondary.raw_markdown != primary.raw_markdown:
         combined_md = f"{primary.raw_markdown}\n\n---\n\n{secondary.raw_markdown}"
+
+    # Merge specs: primary keys win, secondary fills gaps
+    merged_specs = dict(secondary.specs)
+    merged_specs.update(primary.specs)
+
     return ScrapedVendorData(
         vendor_name=primary.vendor_name,
         source_url=primary.source_url,
@@ -593,6 +598,9 @@ def _merge_vendor_data(primary: ScrapedVendorData, secondary: ScrapedVendorData)
         strengths=primary.strengths or secondary.strengths,
         weaknesses=primary.weaknesses or secondary.weaknesses,
         pricing_info=primary.pricing_info or secondary.pricing_info,
+        price_numeric=primary.price_numeric if primary.price_numeric is not None else secondary.price_numeric,
+        specs=merged_specs,
+        review_summary=primary.review_summary or secondary.review_summary,
         use_cases=primary.use_cases or secondary.use_cases,
         raw_markdown=combined_md[:20000],
         confidence=max(primary.confidence, secondary.confidence),

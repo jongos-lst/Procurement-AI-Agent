@@ -689,6 +689,42 @@ class TestMergeVendorData:
         assert merged.pricing_info == "$99/mo"
         assert merged.confidence == 0.8
 
+    def test_merges_new_fields(self):
+        primary = ScrapedVendorData(
+            vendor_name="Dell", source_url="https://dell.com",
+            description="Dell Latitude", confidence=0.9,
+            specs={"CPU": "i7"},
+        )
+        secondary = ScrapedVendorData(
+            vendor_name="Dell", source_url="https://dell.com/pricing",
+            price_numeric=1299.0,
+            specs={"RAM": "16GB"},
+            review_summary="4.2/5 across reviews",
+            confidence=0.6,
+        )
+
+        merged = _merge_vendor_data(primary, secondary)
+        assert merged.price_numeric == 1299.0  # Filled from secondary
+        assert merged.specs == {"CPU": "i7", "RAM": "16GB"}  # Merged
+        assert merged.review_summary == "4.2/5 across reviews"  # Filled from secondary
+
+    def test_primary_new_fields_take_precedence(self):
+        primary = ScrapedVendorData(
+            vendor_name="V", source_url="https://v.com",
+            price_numeric=999.0, review_summary="Primary review",
+            specs={"CPU": "i7"}, confidence=0.9,
+        )
+        secondary = ScrapedVendorData(
+            vendor_name="V", source_url="https://v.com/pricing",
+            price_numeric=1099.0, review_summary="Secondary review",
+            specs={"CPU": "i5", "RAM": "8GB"}, confidence=0.7,
+        )
+
+        merged = _merge_vendor_data(primary, secondary)
+        assert merged.price_numeric == 999.0  # Primary wins
+        assert merged.review_summary == "Primary review"
+        assert merged.specs == {"CPU": "i7", "RAM": "8GB"}  # Primary key wins, secondary fills gaps
+
 
 # ---------------------------------------------------------------------------
 # Full pipeline: scrape_vendor_deep
