@@ -15,6 +15,7 @@ from app.services.web_scraper import (
     sanitize_text,
     sanitize_dict,
     _select_best_urls,
+    _extract_with_llm,
 )
 
 
@@ -288,6 +289,100 @@ class TestSelectBestUrls:
             urls = asyncio.run(_select_best_urls(search_results, "Test", "Cat"))
 
         assert len(urls) <= 2
+
+
+class TestExtractWithLlm:
+    def test_extracts_structured_data(self):
+        llm_response = json.dumps({
+            "description": "AWS EC2 provides resizable cloud compute capacity.",
+            "strengths": ["Global infrastructure", "Auto-scaling"],
+            "weaknesses": ["Complex pricing model"],
+            "pricing_info": "Pay-as-you-go, starts at $0.0058/hr",
+            "use_cases": ["Web hosting", "Machine learning"],
+            "confidence": 0.9,
+        })
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(_extract_with_llm(
+                "# AWS EC2\nCloud compute service with global reach...",
+                "AWS EC2",
+                "Cloud Computing",
+                "https://aws.amazon.com/ec2",
+            ))
+
+        assert isinstance(result, ScrapedVendorData)
+        assert result.vendor_name == "AWS EC2"
+        assert result.source_url == "https://aws.amazon.com/ec2"
+        assert result.description == "AWS EC2 provides resizable cloud compute capacity."
+        assert len(result.strengths) == 2
+        assert len(result.weaknesses) == 1
+        assert result.pricing_info == "Pay-as-you-go, starts at $0.0058/hr"
+        assert result.confidence == 0.9
+
+    def test_returns_empty_on_llm_failure(self):
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(side_effect=RuntimeError("LLM error"))
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(_extract_with_llm(
+                "Some markdown content",
+                "TestVendor",
+                "Category",
+                "https://example.com",
+            ))
+
+        assert isinstance(result, ScrapedVendorData)
+        assert result.vendor_name == "TestVendor"
+        assert result.source_url == "https://example.com"
+        assert result.confidence == 0.0
+        assert result.strengths == []
+
+    def test_clamps_confidence_to_valid_range(self):
+        llm_response = json.dumps({
+            "description": "Test product",
+            "strengths": [],
+            "weaknesses": [],
+            "pricing_info": None,
+            "use_cases": [],
+            "confidence": 1.5,
+        })
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(_extract_with_llm("content", "V", "C", "https://x.com"))
+
+        assert result.confidence == 1.0
+
+    def test_caps_strengths_at_five(self):
+        llm_response = json.dumps({
+            "description": "Product",
+            "strengths": ["s1", "s2", "s3", "s4", "s5", "s6", "s7"],
+            "weaknesses": [],
+            "pricing_info": None,
+            "use_cases": [],
+            "confidence": 0.7,
+        })
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(_extract_with_llm("content", "V", "C", "https://x.com"))
+
+        assert len(result.strengths) <= 5
+
+    def test_handles_markdown_wrapped_json(self):
+        llm_response = '```json\n{"description": "Test", "strengths": [], "weaknesses": [], "pricing_info": null, "use_cases": [], "confidence": 0.5}\n```'
+        mock_llm = AsyncMock()
+        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+
+        with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
+            result = asyncio.run(_extract_with_llm("content", "V", "C", "https://x.com"))
+
+        assert result.description == "Test"
+        assert result.confidence == 0.5
 
 
 # ---------------------------------------------------------------------------
