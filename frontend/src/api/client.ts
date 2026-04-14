@@ -8,7 +8,8 @@ export async function sendMessageStream(
   onToken: (token: string) => void,
   onStateUpdate: (update: SSEEvent) => void,
   onDone: () => void,
-  onError: (error: string) => void
+  onError: (error: string) => void,
+  onProgress?: (event: SSEEvent) => void
 ): Promise<void> {
   const response = await fetch(`${API_BASE}/api/chat/stream`, {
     method: 'POST',
@@ -47,7 +48,18 @@ export async function sendMessageStream(
               onToken(event.content || '');
               break;
             case 'state_update':
+              console.log('[SSE] state_update received:', JSON.stringify({
+                phase: event.phase,
+                hasVendors: !!event.vendors,
+                vendorCount: event.vendors?.length,
+                hasScoringResult: !!event.scoring_result,
+                hasCriteria: !!event.criteria,
+                criteriaWeights: event.criteria?.map((c: { name: string; weight: number }) => `${c.name}:${c.weight}`),
+              }));
               onStateUpdate(event);
+              break;
+            case 'progress':
+              onProgress?.(event);
               break;
             case 'done':
               onDone();

@@ -74,8 +74,16 @@ export interface ComparisonState {
   pptxPath?: string;
 }
 
+export interface ProgressEntry {
+  vendor?: string;
+  status: 'scraping' | 'cached' | 'done' | 'error' | 'computing';
+  message: string;
+  category: 'scraping' | 'scoring';
+  timestamp: number;
+}
+
 export interface SSEEvent {
-  type: 'token' | 'state_update' | 'done' | 'error';
+  type: 'token' | 'state_update' | 'done' | 'error' | 'progress';
   content?: string;
   phase?: Phase;
   comparison_context?: ComparisonContext;
@@ -84,4 +92,9 @@ export interface SSEEvent {
   criteria?: ScoringCriterion[];
   comparison_approved?: boolean;
   pptx_path?: string;
+  // Progress event fields
+  vendor?: string;
+  status?: string;
+  message?: string;
+  category?: 'scraping' | 'scoring';
 }

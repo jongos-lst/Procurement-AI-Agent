@@ -1,6 +1,7 @@
 import { PHASE_CONFIG } from '../../config/PhaseConfig';
-import type { Message, Phase, ComparisonState } from '../../types';
+import type { Message, Phase, ComparisonState, ProgressEntry } from '../../types';
 import RichMarkdown from '../shared/RichMarkdown';
+import ProgressLog from '../shared/ProgressLog';
 import VendorCard from '../phases/VendorCard';
 import ScoreTable from '../phases/ScoreTable';
 import ReviewPanel from '../phases/ReviewPanel';
@@ -11,13 +12,14 @@ interface Props {
     comparison: ComparisonState;
     messages: Message[];
     isStreaming: boolean;
+    progressLog: ProgressEntry[];
     onNext: (message: string) => void;
     onBack: (targetPhase: Phase) => void;
     sessionId: string;
     approveAndGenerate: () => void;
 }
 
-export default function WizardContainer({ comparison, messages, isStreaming, onNext, onBack, sessionId, approveAndGenerate }: Props) {
+export default function WizardContainer({ comparison, messages, isStreaming, progressLog, onNext, onBack, sessionId, approveAndGenerate }: Props) {
     const currentPhase = comparison.phase;
     const config = PHASE_CONFIG[currentPhase];
 
@@ -82,21 +84,20 @@ export default function WizardContainer({ comparison, messages, isStreaming, onN
     );
 
     return (
-        <div className="flex flex-col h-full bg-gray-900/50 backdrop-blur-md overflow-hidden animate-fade-in relative z-10 mx-auto max-w-7xl w-full border-x border-gray-800 shadow-2xl">
+        <div className="flex flex-col h-full overflow-hidden animate-fade-in">
             {/* Header */}
-            <div
-                className="px-8 py-5 border-b border-gray-800 bg-gray-900 shadow-sm flex items-center gap-4 transition-all duration-500"
-                style={{ borderLeft: `4px solid var(--color-phase-${currentPhase})` }}
-            >
-                <span className="text-3xl bg-gray-800 p-3 rounded-xl shadow-inner">{config?.icon || '\u{1F4DD}'}</span>
+            <div className="px-6 py-4 border-b border-slate-700/50 bg-surface-raised flex items-center gap-3">
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm font-medium text-white ${config?.bgAccentClass || 'bg-slate-600'}`}>
+                    {config?.icon || ''}
+                </div>
                 <div className="flex-1">
-                    <h2 className="text-xl font-bold text-white tracking-wide">{config?.label || 'Processing...'}</h2>
-                    <p className="text-sm text-gray-400 mt-0.5">{config?.description || ''}</p>
+                    <h2 className="text-sm font-semibold text-white">{config?.label || 'Processing...'}</h2>
+                    <p className="text-xs text-slate-400">{config?.description || ''}</p>
                 </div>
                 {isStreaming && (
-                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-800 border border-gray-700">
-                        <span className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: `var(--color-phase-${currentPhase})` }} />
-                        <span className="text-xs text-gray-400">Analyzing...</span>
+                    <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-700/50 border border-slate-600/40">
+                        <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
+                        <span className="text-[11px] text-slate-400">Analyzing</span>
                     </div>
                 )}
             </div>
@@ -106,16 +107,15 @@ export default function WizardContainer({ comparison, messages, isStreaming, onN
                 {hasStructuredData ? (
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-0 min-h-full">
                         {/* Left: Structured Data */}
-                        <div className="p-6 border-r border-gray-800/50 overflow-y-auto">
-                            <div className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4 flex items-center gap-2">
-                                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: `var(--color-phase-${currentPhase})` }} />
+                        <div className="p-5 border-r border-slate-700/30 overflow-y-auto">
+                            <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider mb-4">
                                 {currentPhase === 'intelligence' && 'Vendor Profiles'}
                                 {currentPhase === 'scoring' && 'Scoring Matrix'}
                                 {currentPhase === 'review' && 'Comparison Summary'}
                             </div>
 
                             {currentPhase === 'intelligence' && comparison.vendors && (
-                                <div className="space-y-4">
+                                <div className="space-y-3">
                                     {comparison.vendors.map(vendor => (
                                         <VendorCard key={vendor.id} vendor={vendor} />
                                     ))}
@@ -129,69 +129,113 @@ export default function WizardContainer({ comparison, messages, isStreaming, onN
                             )}
                         </div>
 
-                        {/* Right: Agent Analysis */}
-                        <div className="p-6 overflow-y-auto bg-gray-900/30">
-                            <div className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4 flex items-center gap-2">
-                                <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: `var(--color-phase-${currentPhase})` }} />
-                                Agent Analysis
-                            </div>
-                            {isStreaming && !agentInsight ? (
-                                <div className="flex items-center gap-3 py-8">
-                                    <div className="flex gap-1">
-                                        <span className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                                        <span className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                                        <span className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                        {/* Right: Progress Log (during streaming) / Agent Analysis (after) */}
+                        <div className="p-5 overflow-y-auto">
+                            {isStreaming && progressLog.length > 0 ? (
+                                <>
+                                    <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider mb-4">
+                                        Progress
                                     </div>
-                                    <span className="text-sm text-gray-500">Generating analysis...</span>
-                                </div>
+                                    <ProgressLog entries={progressLog} isStreaming={isStreaming} />
+                                </>
+                            ) : isStreaming && !agentInsight ? (
+                                <>
+                                    <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider mb-4">
+                                        Progress
+                                    </div>
+                                    <div className="flex items-center gap-2 py-6">
+                                        <div className="flex gap-1">
+                                            <span className="w-1.5 h-1.5 bg-slate-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                                            <span className="w-1.5 h-1.5 bg-slate-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                                            <span className="w-1.5 h-1.5 bg-slate-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                                        </div>
+                                        <span className="text-xs text-slate-500">Processing...</span>
+                                    </div>
+                                </>
                             ) : agentInsight ? (
-                                <RichMarkdown content={agentInsight} phase={currentPhase} />
+                                <>
+                                    <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider mb-4">
+                                        Agent Analysis
+                                    </div>
+                                    <RichMarkdown content={agentInsight} phase={currentPhase} />
+                                </>
                             ) : (
-                                <p className="text-sm text-gray-500 py-4">
-                                    Use the chat below or click {nextPhaseLabel ? `"Continue to ${nextPhaseLabel}"` : '"Continue"'} to generate the agent&apos;s analysis.
-                                </p>
+                                <>
+                                    <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider mb-4">
+                                        Agent Analysis
+                                    </div>
+                                    <p className="text-sm text-slate-500 py-4">
+                                        Use the chat below or click {nextPhaseLabel ? `"Continue to ${nextPhaseLabel}"` : '"Continue"'} to generate the agent's analysis.
+                                    </p>
+                                </>
                             )}
                         </div>
                     </div>
                 ) : (
-                    <div className="p-8 space-y-8">
+                    <div className="p-6 space-y-6">
                         {(currentPhase === 'generation' || currentPhase === 'complete') && (
                             <div className="flex justify-center">
-                                <div className="w-full max-w-lg flex flex-col items-center justify-center gap-6 animate-fade-in py-8">
-                                    <div className="text-center space-y-2">
-                                        <div className="text-5xl">{currentPhase === 'complete' ? '\u2705' : '\u{1F4CA}'}</div>
-                                        <h3 className="text-lg font-bold text-white">
+                                <div className="w-full max-w-md flex flex-col items-center justify-center gap-5 animate-fade-in py-8">
+                                    <div className="text-center space-y-1.5">
+                                        <div className={`w-12 h-12 rounded-full mx-auto flex items-center justify-center ${
+                                            currentPhase === 'complete' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-blue-500/15 text-blue-400'
+                                        }`}>
+                                            {currentPhase === 'complete' ? (
+                                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                                                </svg>
+                                            ) : (
+                                                <svg className="w-6 h-6 animate-spin" fill="none" viewBox="0 0 24 24">
+                                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                                                </svg>
+                                            )}
+                                        </div>
+                                        <h3 className="text-base font-semibold text-white">
                                             {currentPhase === 'complete' ? 'Report Complete' : 'Generating Report...'}
                                         </h3>
-                                        <p className="text-sm text-gray-400">
+                                        <p className="text-sm text-slate-400">
                                             {currentPhase === 'complete'
-                                                ? 'Your vendor comparison report is ready. Download it below.'
+                                                ? 'Your vendor comparison report is ready.'
                                                 : 'Creating your PowerPoint report...'}
                                         </p>
                                     </div>
-                                    <ExportButton sessionId={sessionId} ready={currentPhase === 'complete' || currentPhase === 'generation'} />
+                                    <ExportButton sessionId={sessionId} ready={currentPhase === 'complete'} />
                                 </div>
                             </div>
                         )}
 
                         {(agentInsight || isStreaming) && (
                             <div className="max-w-3xl mx-auto">
-                                <div className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4 flex items-center gap-2">
-                                    <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: `var(--color-phase-${currentPhase})` }} />
-                                    Agent Analysis
-                                </div>
-                                <div className="rounded-2xl border border-gray-700/40 bg-gray-800/20 p-6">
-                                    {isStreaming && !agentInsight ? (
-                                        <div className="flex items-center gap-3">
-                                            <div className="flex gap-1">
-                                                <span className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                                                <span className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                                                <span className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                                <div className="rounded-lg border border-slate-700/50 bg-surface-raised p-5">
+                                    {isStreaming && progressLog.length > 0 ? (
+                                        <>
+                                            <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider mb-3">
+                                                Progress
                                             </div>
-                                            <span className="text-sm text-gray-500">Generating analysis...</span>
-                                        </div>
+                                            <ProgressLog entries={progressLog} isStreaming={isStreaming} />
+                                        </>
+                                    ) : isStreaming && !agentInsight ? (
+                                        <>
+                                            <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider mb-3">
+                                                Progress
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <div className="flex gap-1">
+                                                    <span className="w-1.5 h-1.5 bg-slate-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                                                    <span className="w-1.5 h-1.5 bg-slate-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                                                    <span className="w-1.5 h-1.5 bg-slate-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                                                </div>
+                                                <span className="text-xs text-slate-500">Generating analysis...</span>
+                                            </div>
+                                        </>
                                     ) : (
-                                        <RichMarkdown content={agentInsight} phase={currentPhase} />
+                                        <>
+                                            <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider mb-3">
+                                                Agent Analysis
+                                            </div>
+                                            <RichMarkdown content={agentInsight} phase={currentPhase} />
+                                        </>
                                     )}
                                 </div>
                             </div>
@@ -201,28 +245,27 @@ export default function WizardContainer({ comparison, messages, isStreaming, onN
             </div>
 
             {/* Footer */}
-            <div className="border-t border-gray-800 bg-gray-900 shadow-lg">
+            <div className="border-t border-slate-700/50 bg-surface-raised">
                 <InputBar
                     onSend={onNext}
                     disabled={isStreaming || currentPhase === 'complete'}
                     placeholder={config?.placeholder}
                     quickChips={config?.chips}
                 />
-                <div className="px-8 py-4 bg-gray-950/50 flex justify-between items-center">
+                <div className="px-6 py-3 flex justify-between items-center border-t border-slate-700/30">
                     <button
                         onClick={() => prevPhase && onBack(prevPhase)}
                         disabled={!prevPhase || isStreaming}
-                        className="px-6 py-2.5 rounded-lg font-medium text-sm text-gray-300 bg-gray-800 hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors focus:ring-2 focus:ring-gray-600 outline-none"
+                        className="px-4 py-2 rounded-lg text-sm text-slate-400 bg-slate-800 hover:bg-slate-700 hover:text-slate-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                     >
-                        Previous Step
+                        Previous
                     </button>
 
                     {currentPhase !== 'complete' && (
                     <button
                         onClick={handleNextClick}
                         disabled={!canContinue}
-                        className="px-8 py-2.5 rounded-lg font-semibold text-sm text-white shadow-md disabled:opacity-50 disabled:cursor-not-allowed transition-all hover:-translate-y-0.5 focus:ring-2 outline-none"
-                        style={{ backgroundColor: `var(--color-phase-${currentPhase})`, boxShadow: `0 4px 20px -5px var(--color-phase-${currentPhase})` }}
+                        className="px-5 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                         {isStreaming ? 'Processing...' : nextPhaseLabel ? `Continue to ${nextPhaseLabel}` : 'Generate Report'}
                     </button>

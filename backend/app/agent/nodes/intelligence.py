@@ -147,12 +147,42 @@ async def intelligence_node(state: AgentState) -> dict:
         force_scrape = rescrape_targets is not None
         if not force_scrape and has_fresh_vendor_data(name):
             logger.info("Fresh RAG data exists for '%s' — skipping scrape", name)
+            dispatch_custom_event("scraping_progress", {
+                "vendor": name, "status": "cached",
+                "message": f"Using cached data for {name}",
+            })
             rag_text = search_vendor_knowledge(f"{name} {category}", vendor_name=name, k=6)
             scraped = None
             raw_intel = rag_text if rag_text != "No relevant information found in knowledge base." else ""
         else:
+            # Emit progress: starting scrape
+            dispatch_custom_event("scraping_progress", {
+                "vendor": name, "status": "scraping",
+                "message": f"Searching for {name}...",
+            })
+
             # Deep scrape for structured data (async with Crawl4AI browser)
             scraped = await scrape_vendor_deep(name, category, priorities)
+
+            # Emit progress: scrape complete with summary
+            if scraped and scraped.confidence > 0:
+                parts = []
+                if scraped.price_numeric:
+                    parts.append(f"${scraped.price_numeric:,.0f}")
+                if scraped.specs:
+                    parts.append(f"{len(scraped.specs)} specs")
+                if scraped.strengths:
+                    parts.append(f"{len(scraped.strengths)} strengths")
+                summary = " | ".join(parts) if parts else "basic data"
+                dispatch_custom_event("scraping_progress", {
+                    "vendor": name, "status": "done",
+                    "message": f"Found: {summary} ({scraped.confidence:.0%} confidence)",
+                })
+            else:
+                dispatch_custom_event("scraping_progress", {
+                    "vendor": name, "status": "error",
+                    "message": f"Limited data found for {name}",
+                })
 
             # Ingest into RAG with rich metadata
             if scraped.raw_markdown:

@@ -1,5 +1,5 @@
-import { useState, useCallback, useRef } from 'react';
-import type { Message, ComparisonState, SSEEvent, Phase, ComparisonContext } from '../types';
+import { useState, useCallback, useRef, useEffect } from 'react';
+import type { Message, ComparisonState, SSEEvent, Phase, ComparisonContext, ProgressEntry } from '../types';
 import { sendMessageStream, submitIntake, overridePhase } from '../api/client';
 
 const generateId = () => Math.random().toString(36).substring(2, 15);
@@ -7,23 +7,53 @@ const generateId = () => Math.random().toString(36).substring(2, 15);
 export function useChat(sessionId: string) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [progressLog, setProgressLog] = useState<ProgressEntry[]>([]);
   const [comparison, setComparison] = useState<ComparisonState>({
     phase: 'define',
     comparisonApproved: false,
   });
   const streamingContentRef = useRef('');
+  const pendingAutoMessageRef = useRef<string | null>(null);
+
+  const handleProgress = useCallback((event: SSEEvent) => {
+    if (event.message) {
+      const entry: ProgressEntry = {
+        vendor: event.vendor,
+        status: (event.status as ProgressEntry['status']) || 'scraping',
+        message: event.message,
+        category: event.category || 'scraping',
+        timestamp: Date.now(),
+      };
+      setProgressLog(prev => [...prev, entry]);
+    }
+  }, []);
 
   const handleStateUpdate = useCallback((update: SSEEvent) => {
-    setComparison(prev => ({
-      ...prev,
-      phase: prev.phase,  // Phase changes only via explicit button clicks
-      comparisonContext: update.comparison_context || prev.comparisonContext,
-      vendors: update.vendors || prev.vendors,
-      scoringResult: update.scoring_result || prev.scoringResult,
-      criteria: update.criteria || prev.criteria,
-      comparisonApproved: update.comparison_approved !== undefined ? update.comparison_approved : prev.comparisonApproved,
-      pptxPath: update.pptx_path || prev.pptxPath,
-    }));
+    console.log('[handleStateUpdate] received:', {
+      phase: update.phase,
+      vendors: update.vendors?.length,
+      scoring: !!update.scoring_result,
+      criteria: update.criteria?.length,
+    });
+    setComparison(prev => {
+      const next = {
+        ...prev,
+        phase: prev.phase,  // Phase changes only via explicit button clicks
+        comparisonContext: update.comparison_context ?? prev.comparisonContext,
+        vendors: update.vendors ?? prev.vendors,
+        scoringResult: update.scoring_result ?? prev.scoringResult,
+        criteria: update.criteria ?? prev.criteria,
+        comparisonApproved: update.comparison_approved !== undefined ? update.comparison_approved : prev.comparisonApproved,
+        pptxPath: update.pptx_path ?? prev.pptxPath,
+      };
+      console.log('[handleStateUpdate] state after merge:', {
+        phase: next.phase,
+        vendors: next.vendors?.length,
+        scoring: !!next.scoringResult,
+        criteria: next.criteria?.length,
+      });
+      return next;
+    });
   }, []);
 
   const sendMessage = useCallback(async (content: string) => {
@@ -46,6 +76,7 @@ export function useChat(sessionId: string) {
     };
     setMessages(prev => [...prev, assistantMsg]);
     setIsStreaming(true);
+    setProgressLog([]);
     streamingContentRef.current = '';
 
     try {
@@ -75,7 +106,8 @@ export function useChat(sessionId: string) {
             )
           );
           setIsStreaming(false);
-        }
+        },
+        handleProgress,
       );
     } catch (err) {
       setMessages(prev =>
@@ -109,19 +141,21 @@ export function useChat(sessionId: string) {
             content: `Comparison defined:\n${parts.join('\n')}`,
             timestamp: new Date(),
           },
-          {
-            id: generateId(),
-            role: 'assistant',
-            content: `I've recorded your comparison parameters. Let's move on to **gathering intelligence** on the vendors you want to compare.`,
-            timestamp: new Date(),
-          },
         ]);
 
+        // Clear stale data when (re-)entering intelligence phase
         setComparison(prev => ({
           ...prev,
           phase: 'intelligence',
           comparisonContext: context,
+          vendors: undefined,
+          scoringResult: undefined,
+          criteria: undefined,
         }));
+
+        // Queue auto-trigger to gather intelligence on the defined vendors
+        const vendorList = context.vendor_names?.join(', ') || 'the specified vendors';
+        pendingAutoMessageRef.current = `Gather intelligence on ${vendorList}.`;
       }
     } catch (err) {
       setMessages(prev => [...prev, {
@@ -140,13 +174,14 @@ export function useChat(sessionId: string) {
     try {
       const result = await overridePhase(sessionId, targetPhase);
       if (result.status === 'success') {
+        const clearScoring = targetPhase === 'intelligence';
         setComparison(prev => ({
           ...prev,
           phase: targetPhase,
           comparisonContext: result.comparison_context || prev.comparisonContext,
           vendors: result.vendors || prev.vendors,
-          scoringResult: result.scoring_result || prev.scoringResult,
-          criteria: result.criteria || prev.criteria,
+          scoringResult: clearScoring ? undefined : (result.scoring_result || prev.scoringResult),
+          criteria: clearScoring ? undefined : (result.criteria || prev.criteria),
           comparisonApproved: result.comparison_approved ?? prev.comparisonApproved,
         }));
         setMessages(prev => [...prev, {
@@ -208,6 +243,12 @@ export function useChat(sessionId: string) {
               phase: 'complete',
               pptxPath: update.pptx_path || prev.pptxPath,
             }));
+          } else if (update.phase === 'review') {
+            // Generation failed — backend reverted to review phase
+            setComparison(prev => ({
+              ...prev,
+              phase: 'review',
+            }));
           }
         },
         () => { setIsStreaming(false); },
@@ -220,13 +261,23 @@ export function useChat(sessionId: string) {
             )
           );
           setIsStreaming(false);
-        }
+        },
+        handleProgress,
       );
     } catch (err) {
       console.error('Error in approveAndGenerate:', err);
       setIsStreaming(false);
     }
-  }, [sessionId, handleStateUpdate]);
+  }, [sessionId, handleStateUpdate, handleProgress]);
 
-  return { messages, isStreaming, comparison, sendMessage, submitContext, goToPhase, approveAndGenerate };
+  // Drain queued auto-messages (e.g., auto-scrape after intake submission)
+  useEffect(() => {
+    if (!isStreaming && pendingAutoMessageRef.current) {
+      const msg = pendingAutoMessageRef.current;
+      pendingAutoMessageRef.current = null;
+      sendMessage(msg);
+    }
+  }, [isStreaming, sendMessage]);
+
+  return { messages, isStreaming, comparison, progressLog, sendMessage, submitContext, goToPhase, approveAndGenerate };
 }

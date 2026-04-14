@@ -205,6 +205,10 @@ async def scoring_node(state: AgentState) -> dict:
     # Generate scores matrix via LLM (re-run if weights changed or no existing result)
     scoring_result = existing_result
     if (not scoring_result or force_rescore) and vendors and criteria:
+        dispatch_custom_event("scoring_progress", {
+            "status": "computing",
+            "message": f"Scoring {len(vendors)} vendor(s) across {len(criteria)} criteria...",
+        })
         try:
             vendors_json = json.dumps([
                 {
@@ -252,6 +256,11 @@ async def scoring_node(state: AgentState) -> dict:
                         scores_matrix[vendor_id][crit_name] = float(val)
 
             scoring_result = calculate_scores(vendors, criteria, scores_matrix, justifications)
+
+            dispatch_custom_event("scoring_progress", {
+                "status": "done",
+                "message": f"Winner: {scoring_result.winner_name} ({scoring_result.vendor_scores[0].weighted_total:.1f}/10)" if scoring_result else "Scoring complete",
+            })
 
             # Emit progressive scoring update so frontend can show scores in real-time
             dispatch_custom_event(
