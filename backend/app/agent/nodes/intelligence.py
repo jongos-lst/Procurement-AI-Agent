@@ -7,8 +7,8 @@ from app.agent.state import AgentState
 from app.agent.prompts import INTELLIGENCE_SYSTEM_PROMPT
 from app.models.vendor import VendorProfile
 from app.services.llm import get_llm
-from app.services.rag import search_or_scrape, ingest_vendor_data, has_fresh_vendor_data, search_vendor_knowledge
-from app.services.web_scraper import scrape_vendor_deep, sanitize_text, _extract_with_llm
+from app.services.rag import search_or_scrape, ingest_vendor_data, has_fresh_vendor_data, search_vendor_knowledge, get_vendor_profile
+from app.services.web_scraper import scrape_vendor_deep, sanitize_text
 
 logger = logging.getLogger(__name__)
 
@@ -145,21 +145,18 @@ async def intelligence_node(state: AgentState) -> dict:
         # (rescrape targets were already removed from existing_vendors above,
         # so they'll reach this code path and scrape fresh)
         force_scrape = rescrape_targets is not None
-        if not force_scrape and has_fresh_vendor_data(name):
-            logger.info("Fresh RAG data exists for '%s' — skipping scrape", name)
+
+        # Try RAG profile document first (stored as JSON in ChromaDB)
+        rag_profile = None if force_scrape else get_vendor_profile(name)
+
+        if rag_profile and rag_profile.confidence > 0:
+            logger.info("Using RAG profile for '%s' (confidence=%.0f%%)", name, rag_profile.confidence * 100)
             dispatch_custom_event("scraping_progress", {
                 "vendor": name, "status": "cached",
-                "message": f"Using cached data for {name}",
+                "message": f"Using cached data for {name} ({rag_profile.confidence:.0%} confidence)",
             })
-            rag_text = search_vendor_knowledge(f"{name} {category}", vendor_name=name, k=6)
-            if rag_text and rag_text != "No relevant information found in knowledge base.":
-                # Extract structured data from cached RAG text
-                scraped = await _extract_with_llm(rag_text, name, category, "")
-                scraped.source_url = ""
-                raw_intel = rag_text
-            else:
-                scraped = None
-                raw_intel = ""
+            scraped = rag_profile
+            raw_intel = rag_profile.raw_markdown
         else:
             # Emit progress: starting scrape
             dispatch_custom_event("scraping_progress", {
@@ -190,7 +187,7 @@ async def intelligence_node(state: AgentState) -> dict:
                     "message": f"Limited data found for {name}",
                 })
 
-            # Ingest into RAG with rich metadata
+            # Ingest into RAG: text chunks for search + structured profile for retrieval
             if scraped.raw_markdown:
                 ingest_vendor_data(
                     text=scraped.raw_markdown,
@@ -198,7 +195,9 @@ async def intelligence_node(state: AgentState) -> dict:
                     category=category,
                     source_url=scraped.source_url,
                     confidence=scraped.confidence,
+                    scraped_data=scraped,
                 )
+
             raw_intel = scraped.raw_markdown
 
         # Map scraper-extracted data directly to profile fields (single-extraction pipeline)
