@@ -42,6 +42,8 @@ Thumbs.db
 .claude/
 .agent/
 .agents/
+.cache/
+.playwright-mcp/
 
 # Docker
 docker-compose.override.yml
