@@ -8,7 +8,7 @@ from app.agent.prompts import INTELLIGENCE_SYSTEM_PROMPT
 from app.models.vendor import VendorProfile
 from app.services.llm import get_llm
 from app.services.rag import search_or_scrape, ingest_vendor_data, has_fresh_vendor_data, search_vendor_knowledge
-from app.services.web_scraper import scrape_vendor_deep, sanitize_text
+from app.services.web_scraper import scrape_vendor_deep, sanitize_text, _extract_with_llm
 
 logger = logging.getLogger(__name__)
 
@@ -152,8 +152,14 @@ async def intelligence_node(state: AgentState) -> dict:
                 "message": f"Using cached data for {name}",
             })
             rag_text = search_vendor_knowledge(f"{name} {category}", vendor_name=name, k=6)
-            scraped = None
-            raw_intel = rag_text if rag_text != "No relevant information found in knowledge base." else ""
+            if rag_text and rag_text != "No relevant information found in knowledge base.":
+                # Extract structured data from cached RAG text
+                scraped = await _extract_with_llm(rag_text, name, category, "")
+                scraped.source_url = ""
+                raw_intel = rag_text
+            else:
+                scraped = None
+                raw_intel = ""
         else:
             # Emit progress: starting scrape
             dispatch_custom_event("scraping_progress", {
@@ -203,7 +209,7 @@ async def intelligence_node(state: AgentState) -> dict:
             price = scraped.price_numeric
             review_summary = scraped.review_summary
         else:
-            # RAG cache path — extract basic info from cached text
+            # No data at all (empty RAG + no scrape)
             pros = []
             cons = []
             specs = {}
@@ -211,9 +217,9 @@ async def intelligence_node(state: AgentState) -> dict:
             review_summary = None
 
         vendor_id = name.lower().replace(" ", "_").replace("-", "_")
-        confidence = scraped.confidence if scraped else 0.5
+        confidence = scraped.confidence if scraped else 0.1
         source_url = scraped.source_url if scraped else None
-        data_source = "scraped" if source_url else ("rag" if not scraped else "user")
+        data_source = "scraped" if source_url else "rag" if scraped else "none"
         print(f"[INTEL-DEBUG] Building profile for '{name}': price={price} pros={len(pros) if pros else 0} cons={len(cons) if cons else 0} review={review_summary} confidence={confidence:.2f} source={source_url}", flush=True)
         profile = VendorProfile(
             id=vendor_id,
