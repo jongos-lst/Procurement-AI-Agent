@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Procurement AI Agent - Tech Stack Presentation</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ── Reset & Variables ───────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #ffffff;
+  --bg-alt: #f8f9fb;
+  --bg-code: #f1f5f9;
+  --text: #1a1a2e;
+  --text-muted: #6b7280;
+  --text-code: #334155;
+  --accent: #2563EB;
+  --accent-light: #60A5FA;
+  --accent2: #059669;
+  --accent2-light: #34D399;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --shadow: rgba(0,0,0,0.06);
+  --shadow-md: rgba(0,0,0,0.08);
+  --green: #059669;
+  --red: #DC2626;
+  --amber: #D97706;
+  --purple: #7C3AED;
+
+  --font: 'Manrope', system-ui, -apple-system, sans-serif;
+  --mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+  --h1: clamp(1.8rem, 3.5vw, 2.8rem);
+  --h2: clamp(1.3rem, 2.5vw, 2rem);
+  --h3: clamp(1rem, 1.8vw, 1.4rem);
+  --body: clamp(0.75rem, 1.2vw, 0.95rem);
+  --small: clamp(0.65rem, 1vw, 0.82rem);
+  --code: clamp(0.6rem, 0.9vw, 0.78rem);
+}
+
+html { scroll-snap-type: y mandatory; scroll-behavior: smooth; overflow-x: hidden; }
+
+body {
+  font-family: var(--font);
+  color: var(--text);
+  background: var(--bg);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Slide Base ──────────────────────────────────────── */
+.slide {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(1.5rem, 4vw, 4rem) clamp(2rem, 6vw, 7rem);
+  position: relative;
+}
+.slide--alt { background: var(--bg-alt); }
+
+/* ── Reveal Animation ────────────────────────────────── */
+.reveal { opacity: 0; transform: translateY(15px); transition: opacity 0.5s ease, transform 0.5s ease; }
+.reveal.visible { opacity: 1; transform: translateY(0); }
+
+/* ── Typography ──────────────────────────────────────── */
+h1 { font-size: var(--h1); font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
+h2 { font-size: var(--h2); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+h3 { font-size: var(--h3); font-weight: 600; line-height: 1.3; }
+p, li { font-size: var(--body); line-height: 1.6; }
+.small { font-size: var(--small); }
+.muted { color: var(--text-muted); }
+.accent { color: var(--accent); }
+.accent2 { color: var(--accent2); }
+
+/* ── Layout Helpers ──────────────────────────────────── */
+.cols { display: grid; gap: clamp(1rem, 2vw, 2rem); }
+.cols-2 { grid-template-columns: 1fr 1fr; }
+.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+.cols-5 { grid-template-columns: repeat(5, 1fr); }
+.cols-23 { grid-template-columns: 2fr 3fr; }
+.cols-32 { grid-template-columns: 3fr 2fr; }
+.gap-sm { gap: clamp(0.5rem, 1vw, 1rem); }
+.gap-lg { gap: clamp(1.5rem, 3vw, 3rem); }
+.mt-1 { margin-top: clamp(0.5rem, 1vw, 0.75rem); }
+.mt-2 { margin-top: clamp(0.75rem, 1.5vw, 1.25rem); }
+.mt-3 { margin-top: clamp(1rem, 2vw, 1.75rem); }
+
+/* ── Cards ───────────────────────────────────────────── */
+.card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: clamp(0.75rem, 1.5vw, 1.25rem);
+  box-shadow: 0 1px 3px var(--shadow);
+}
+.card--accent { border-left: 3px solid var(--accent); }
+.card--accent2 { border-left: 3px solid var(--accent2); }
+.card--amber { border-left: 3px solid var(--amber); }
+.card--purple { border-left: 3px solid var(--purple); }
+.card--flat { box-shadow: none; background: var(--bg-alt); }
+
+/* ── Tags ────────────────────────────────────────────── */
+.tag {
+  display: inline-block;
+  padding: 0.15em 0.6em;
+  border-radius: 99px;
+  font-size: var(--small);
+  font-weight: 600;
+  border: 1.5px solid var(--accent);
+  color: var(--accent);
+  background: transparent;
+}
+.tag--green { border-color: var(--green); color: var(--green); }
+.tag--amber { border-color: var(--amber); color: var(--amber); }
+.tag--purple { border-color: var(--purple); color: var(--purple); }
+.tag--muted { border-color: var(--border-strong); color: var(--text-muted); }
+.tag--filled { background: var(--accent); color: white; border-color: var(--accent); }
+
+/* ── Code Blocks ─────────────────────────────────────── */
+pre {
+  background: var(--bg-code);
+  color: var(--text-code);
+  font-family: var(--mono);
+  font-size: var(--code);
+  line-height: 1.55;
+  padding: clamp(0.5rem, 1vw, 0.85rem) clamp(0.75rem, 1.2vw, 1rem);
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  white-space: pre;
+}
+pre .kw { color: #7c3aed; font-weight: 500; }
+pre .fn { color: #2563EB; }
+pre .str { color: #059669; }
+pre .cm { color: #9ca3af; font-style: italic; }
+pre .num { color: #D97706; }
+
+code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--bg-code);
+  padding: 0.1em 0.35em;
+  border-radius: 3px;
+}
+
+/* ── Tables ──────────────────────────────────────────── */
+table { width: 100%; border-collapse: collapse; font-size: var(--small); }
+th {
+  text-align: left; font-weight: 700; color: var(--text);
+  padding: 0.5em 0.75em; border-bottom: 2px solid var(--accent); font-size: var(--small);
+}
+td { padding: 0.45em 0.75em; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+
+/* ── Flow Diagrams ───────────────────────────────────── */
+.flow { display: flex; align-items: center; gap: clamp(0.25rem, 0.6vw, 0.5rem); flex-wrap: wrap; justify-content: center; }
+.flow-box {
+  padding: 0.4em 0.8em; border-radius: 6px; font-size: var(--small);
+  font-weight: 600; border: 1.5px solid var(--border-strong); background: var(--bg);
+  text-align: center; white-space: nowrap;
+}
+.flow-box--active { border-color: var(--accent); color: var(--accent); background: #EBF5FF; }
+.flow-box--accent2 { border-color: var(--accent2); color: var(--accent2); background: #ECFDF5; }
+.flow-box--amber { border-color: var(--amber); color: var(--amber); background: #FFFBEB; }
+.flow-arrow { color: var(--text-muted); font-size: var(--small); font-weight: 700; }
+.flow-label { font-size: clamp(0.55rem, 0.8vw, 0.7rem); color: var(--text-muted); text-align: center; display: block; margin-top: 0.2em; }
+
+/* ── Accent Bar ──────────────────────────────────────── */
+.accent-bar { width: 48px; height: 3px; background: var(--accent); border-radius: 2px; margin-bottom: clamp(0.5rem, 1vw, 0.75rem); }
+.accent-bar--green { background: var(--accent2); }
+.accent-bar--amber { background: var(--amber); }
+
+/* ── Section Label ───────────────────────────────────── */
+.section-label {
+  font-size: var(--small); font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--accent); margin-bottom: 0.35rem;
+}
+
+/* ── Navigation Dots ─────────────────────────────────── */
+#nav-dots {
+  position: fixed; right: clamp(0.75rem, 1.5vw, 1.25rem); top: 50%;
+  transform: translateY(-50%); display: flex; flex-direction: column;
+  gap: 6px; z-index: 100;
+}
+.nav-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong);
+  cursor: pointer; transition: all 0.2s ease; border: none; padding: 0;
+}
+.nav-dot:hover { background: var(--accent-light); transform: scale(1.3); }
+.nav-dot.active { background: var(--accent); transform: scale(1.3); }
+
+/* ── Slide Counter ───────────────────────────────────── */
+#slide-counter {
+  position: fixed; bottom: clamp(0.5rem, 1vw, 1rem); right: clamp(0.75rem, 1.5vw, 1.25rem);
+  font-size: var(--small); color: var(--text-muted); z-index: 100; font-weight: 500;
+}
+
+/* ── Arch Diagram Boxes ──────────────────────────────── */
+.arch-box { padding: 0.5em 1em; border-radius: 8px; text-align: center; font-weight: 600; font-size: var(--small); }
+.arch-box--primary { background: var(--accent); color: white; }
+.arch-box--secondary { background: var(--bg-alt); border: 1.5px solid var(--border); color: var(--text); }
+.arch-box--highlight { background: #EBF5FF; border: 1.5px solid var(--accent); color: var(--accent); }
+.arch-box--green { background: #ECFDF5; border: 1.5px solid var(--accent2); color: var(--accent2); }
+.arch-box--amber { background: #FFFBEB; border: 1.5px solid var(--amber); color: var(--amber); }
+.arch-connector { text-align: center; color: var(--text-muted); font-size: clamp(0.7rem, 1vw, 0.9rem); padding: 0.15em 0; }
+
+/* ── Responsive ──────────────────────────────────────── */
+@media (max-width: 900px) {
+  .cols-2, .cols-3, .cols-5, .cols-23, .cols-32 { grid-template-columns: 1fr; }
+  .slide { padding: clamp(1rem, 3vw, 2rem) clamp(1.5rem, 4vw, 3rem); }
+}
+@media (max-height: 600px) {
+  .slide { padding: 1rem 2rem; }
+  :root { --h1: 1.5rem; --h2: 1.15rem; --h3: 0.95rem; --body: 0.72rem; --small: 0.62rem; --code: 0.58rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; transition: none; }
+  html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+
+<!-- Navigation Dots -->
+<nav id="nav-dots" aria-label="Slide navigation"></nav>
+<div id="slide-counter"></div>
+
+<!-- ============================================ -->
+<!-- SLIDE 01: Title                              -->
+<!-- ============================================ -->
+<section class="slide" id="slide-1">
+  <div class="reveal">
+    <div style="max-width: 720px;">
+      <div class="accent-bar"></div>
+      <h1 style="margin-bottom: 0.3em;">Procurement AI Agent</h1>
+      <p style="font-size: var(--h3); color: var(--text-muted); font-weight: 400; margin-bottom: 1.5em;">
+        AI-Powered Vendor Comparison &amp; Procurement Intelligence Platform
+      </p>
+      <div style="display: flex; flex-wrap: wrap; gap: 0.4em; margin-bottom: 1.5em;">
+        <span class="tag">Python 3.11</span>
+        <span class="tag">FastAPI</span>
+        <span class="tag tag--filled">LangGraph</span>
+        <span class="tag">React 19</span>
+        <span class="tag">TypeScript</span>
+        <span class="tag tag--green">ChromaDB</span>
+        <span class="tag tag--amber">Jina Reader</span>
+        <span class="tag tag--muted">Docker</span>
+      </div>
+      <p class="small muted" style="border-top: 1px solid var(--border); padding-top: 0.75em;">
+        Automates procurement research, scoring, and report generation through a 5-phase wizard workflow
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 02: Tech Stack Map                     -->
+<!-- ============================================ -->
+<section class="slide slide--alt" id="slide-2">
+  <div class="reveal">
+    <div class="section-label">Overview</div>
+    <h2>Technology Stack</h2>
+    <div class="accent-bar mt-1"></div>
+    <div class="mt-2">
+      <table>
+        <thead>
+          <tr>
+            <th>Layer</th>
+            <th>Technology</th>
+            <th>Role</th>
+            <th>Why This Choice</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Backend</strong></td><td>Python 3.11 + FastAPI</td><td>Async API server</td><td>Async-native SSE, Pydantic validation, hot reload</td></tr>
+          <tr><td><strong>Agent</strong></td><td>LangGraph (StateGraph)</td><td>Multi-step workflow</td><td>State machine with checkpointing &amp; conditional edges</td></tr>
+          <tr><td><strong>Frontend</strong></td><td>React 19 + TypeScript + Tailwind v4</td><td>Type-safe wizard UI</td><td>Component composition, hook-based state management</td></tr>
+          <tr><td><strong>Vector DB</strong></td><td>ChromaDB + all-MiniLM-L6-v2</td><td>RAG knowledge store</td><td>Embedded, no server needed, local embeddings (zero API cost)</td></tr>
+          <tr><td><strong>Scraping</strong></td><td>Jina Reader + Crawl4AI + DDG</td><td>Vendor intelligence</td><td>LLM-first pipeline: clean markdown &rarr; structured extraction</td></tr>
+          <tr><td><strong>LLM</strong></td><td>Switchable (OpenRouter / OpenAI / Ollama)</td><td>AI reasoning</td><td>Single env var swap &mdash; <code>LLM_PROVIDER</code></td></tr>
+          <tr><td><strong>Charts</strong></td><td>Matplotlib (7 chart types)</td><td>Server-side PNG</td><td>No browser dependency, branded color palette, 200 DPI</td></tr>
+          <tr><td><strong>Export</strong></td><td>python-pptx</td><td>PPTX generation</td><td>8-slide themed deck with embedded charts</td></tr>
+          <tr><td><strong>Deploy</strong></td><td>Docker Compose</td><td>2-service orchestration</td><td>Single command: <code>docker compose up</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 03: System Architecture                -->
+<!-- ============================================ -->
+<section class="slide" id="slide-3">
+  <div class="reveal">
+    <div class="section-label">Architecture</div>
+    <h2>System Architecture</h2>
+    <div class="accent-bar mt-1"></div>
+    <div class="mt-3" style="max-width: 700px; margin-left: auto; margin-right: auto;">
+      <div class="arch-box arch-box--primary" style="margin-bottom: 0;">React Frontend <span class="small" style="opacity:0.8;">(TypeScript + Tailwind v4)</span></div>
+      <div class="arch-connector">&darr; SSE + REST &darr;</div>
+      <div class="arch-box arch-box--highlight" style="margin-bottom: 0;">FastAPI Backend <span class="small">(Python 3.11)</span></div>
+      <div class="arch-connector">&darr;</div>
+      <div class="cols cols-2 gap-sm" style="grid-template-columns: repeat(4, 1fr);">
+        <div class="arch-box arch-box--highlight">
+          <strong>LangGraph Agent</strong>
+          <div class="small muted">5-node StateGraph</div>
+        </div>
+        <div class="arch-box arch-box--green">
+          <strong>Scoring Engine</strong>
+          <div class="small muted">Pure math, no LLM</div>
+        </div>
+        <div class="arch-box arch-box--secondary">
+          <strong>ChromaDB</strong>
+          <div class="small muted">RAG vectors</div>
+        </div>
+        <div class="arch-box arch-box--amber">
+          <strong>Web Scraper</strong>
+          <div class="small muted">Jina + Crawl4AI</div>
+        </div>
+      </div>
+      <div class="arch-connector mt-1">&darr; output &darr;</div>
+      <div class="cols cols-2 gap-sm" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="arch-box arch-box--secondary">Matplotlib Charts (7 types)</div>
+        <div class="arch-box arch-box--secondary">python-pptx (8-slide deck)</div>
+        <div class="arch-box arch-box--secondary">LLM Provider <span class="small muted">(OpenRouter / OpenAI / Ollama)</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 04: LangGraph StateGraph               -->
+<!-- ============================================ -->
+<section class="slide slide--alt" id="slide-4">
+  <div class="reveal">
+    <div class="section-label">Core Workflow</div>
+    <h2>LangGraph StateGraph</h2>
+    <div class="accent-bar mt-1"></div>
+    <p class="muted mt-1">5-node conditional workflow with explicit phase gating &amp; MemorySaver checkpointing</p>
+
+    <div class="flow mt-3">
+      <div>
+        <div class="flow-box flow-box--active">define</div>
+        <span class="flow-label">collect context</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box flow-box--active">intelligence</div>
+        <span class="flow-label">RAG + scrape</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box flow-box--active">scoring</div>
+        <span class="flow-label">weighted scores</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box flow-box--active">review</div>
+        <span class="flow-label">approve analysis</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box flow-box--accent2">generation</div>
+        <span class="flow-label">produce PPTX</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box">END</div>
+      </div>
+    </div>
+
+    <div class="cols cols-2 mt-3">
+      <pre><span class="kw">def</span> <span class="fn">router</span>(state: AgentState) -> str:
+    <span class="str">"""Entry router: dispatch to correct phase."""</span>
+    phase = state.get(<span class="str">"current_phase"</span>, <span class="str">"define"</span>)
+    <span class="kw">if</span> phase <span class="kw">in</span> (<span class="str">"define"</span>, <span class="str">"intelligence"</span>,
+            <span class="str">"scoring"</span>, <span class="str">"review"</span>, <span class="str">"generation"</span>):
+        <span class="kw">return</span> phase
+    <span class="kw">return</span> END
+
+workflow.set_conditional_entry_point(router)
+
+<span class="cm"># After each node: pause or advance</span>
+<span class="kw">def</span> <span class="fn">route_after_define</span>(state) -> str:
+    <span class="kw">if</span> state.get(<span class="str">"current_phase"</span>) == <span class="str">"intelligence"</span>:
+        <span class="kw">return</span> <span class="str">"intelligence"</span>
+    <span class="kw">return</span> END  <span class="cm"># pause, wait for user</span></pre>
+      <div class="card card--accent">
+        <h3 style="font-size: var(--body);">Key Design Decision</h3>
+        <p class="small muted mt-1">Every node returns <code>END</code> after executing. The graph <strong>pauses</strong> and waits for the next user message. Forward navigation is controlled by the frontend, not the LLM.</p>
+        <p class="small muted mt-1">Only the define &rarr; intelligence transition is automatic (when all required fields are collected). All other phase advances require explicit user action.</p>
+        <p class="small mt-2"><strong>Source:</strong> <code>agent/graph.py</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 05: AgentState TypedDict               -->
+<!-- ============================================ -->
+<section class="slide" id="slide-5">
+  <div class="reveal">
+    <div class="section-label">State Management</div>
+    <h2>AgentState TypedDict</h2>
+    <div class="accent-bar mt-1"></div>
+    <p class="muted">The typed state backbone flowing through every node</p>
+
+    <div class="cols cols-23 mt-2">
+      <pre><span class="kw">class</span> <span class="fn">AgentState</span>(TypedDict):
+    <span class="cm"># Conversation</span>
+    messages: Annotated[list[BaseMessage], add_messages]
+    session_id: str
+    current_phase: Literal[
+        <span class="str">"define"</span>, <span class="str">"intelligence"</span>, <span class="str">"scoring"</span>,
+        <span class="str">"review"</span>, <span class="str">"generation"</span>, <span class="str">"complete"</span>
+    ]
+
+    <span class="cm"># Phase 01 &mdash; Define Comparison</span>
+    comparison_context: Optional[ComparisonContext]
+
+    <span class="cm"># Phase 02 &mdash; Gather Intelligence</span>
+    vendors: Optional[list[VendorProfile]]
+
+    <span class="cm"># Phase 03 &mdash; Score &amp; Compare</span>
+    scoring_result: Optional[ScoringResult]
+    criteria: Optional[list[ScoringCriterion]]
+
+    <span class="cm"># Phase 04 &mdash; Review</span>
+    comparison_approved: bool
+
+    <span class="cm"># Phase 05 &mdash; Export</span>
+    pptx_path: Optional[str]</pre>
+      <div>
+        <div class="card card--accent" style="margin-bottom: 0.75rem;">
+          <h3 style="font-size: var(--body);">Message Accumulation</h3>
+          <p class="small muted mt-1"><code>Annotated[list, add_messages]</code> uses a LangGraph reducer&mdash;new messages are <strong>appended</strong>, not replaced. The full conversation history flows through every node.</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.75rem;">
+          <h3 style="font-size: var(--body);">Typed Per Phase</h3>
+          <p class="small muted mt-1">Each phase writes to its own state fields. Phase 2 writes <code>vendors</code>, Phase 3 writes <code>scoring_result</code> + <code>criteria</code>. The TypedDict enforces boundaries at the type level.</p>
+        </div>
+        <div class="card card--flat">
+          <h3 style="font-size: var(--body);">MemorySaver Checkpointer</h3>
+          <p class="small muted mt-1">Every state update is checkpointed by <code>MemorySaver()</code> in <code>compile_graph()</code>. The graph can resume from any point, enabling phase back-navigation.</p>
+        </div>
+        <p class="small muted mt-2"><strong>Source:</strong> <code>agent/state.py</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 06: Dual-LLM Pattern                   -->
+<!-- ============================================ -->
+<section class="slide slide--alt" id="slide-6">
+  <div class="reveal">
+    <div class="section-label">Key Technique</div>
+    <h2>Dual-LLM Pattern</h2>
+    <div class="accent-bar accent-bar--amber mt-1"></div>
+    <p class="muted">Every agent node makes <strong>two separate LLM calls</strong> with different configurations</p>
+
+    <div class="cols cols-2 mt-2">
+      <div class="card card--accent">
+        <div style="display: flex; align-items: center; gap: 0.5em; margin-bottom: 0.5em;">
+          <span class="tag tag--filled">Call 1</span>
+          <h3 style="font-size: var(--body);">Extraction LLM</h3>
+        </div>
+        <table>
+          <tbody>
+            <tr><td><strong>streaming</strong></td><td><code>False</code></td></tr>
+            <tr><td><strong>temperature</strong></td><td><code>0</code></td></tr>
+            <tr><td><strong>json_mode</strong></td><td><code>True</code></td></tr>
+            <tr><td><strong>tag</strong></td><td><code>"extraction"</code></td></tr>
+            <tr><td><strong>output</strong></td><td>Structured JSON</td></tr>
+          </tbody>
+        </table>
+        <p class="small muted mt-1">Deterministic. Extracts structured data from conversation. Hidden from SSE stream via tag filtering.</p>
+      </div>
+      <div class="card card--accent2">
+        <div style="display: flex; align-items: center; gap: 0.5em; margin-bottom: 0.5em;">
+          <span class="tag tag--green">Call 2</span>
+          <h3 style="font-size: var(--body);">Conversational LLM</h3>
+        </div>
+        <table>
+          <tbody>
+            <tr><td><strong>streaming</strong></td><td><code>True</code></td></tr>
+            <tr><td><strong>temperature</strong></td><td><code>0.3</code></td></tr>
+            <tr><td><strong>json_mode</strong></td><td><code>False</code></td></tr>
+            <tr><td><strong>tag</strong></td><td><em>none</em></td></tr>
+            <tr><td><strong>output</strong></td><td>Natural language</td></tr>
+          </tbody>
+        </table>
+        <p class="small muted mt-1">Creative. Generates user-facing response. Streamed to browser via SSE in real time.</p>
+      </div>
+    </div>
+
+    <pre class="mt-2"><span class="cm"># define_node() &mdash; two LLM calls</span>
+extraction_llm = get_llm(streaming=<span class="num">False</span>, temperature=<span class="num">0</span>, json_mode=<span class="num">True</span>).with_config(tags=[<span class="str">"extraction"</span>])
+result = <span class="kw">await</span> extraction_llm.ainvoke(messages + [SystemMessage(EXTRACTION_PROMPT)])
+extracted = json.loads(result.content)                           <span class="cm"># &rarr; structured JSON</span>
+
+response = <span class="kw">await</span> llm.ainvoke([SystemMessage(system)] + messages) <span class="cm"># &rarr; streamed to user</span></pre>
+    <p class="small muted mt-1"><strong>Source:</strong> <code>agent/nodes/define.py:37-80</code></p>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 07: Structured JSON Extraction          -->
+<!-- ============================================ -->
+<section class="slide" id="slide-7">
+  <div class="reveal">
+    <div class="section-label">Extraction Deep Dive</div>
+    <h2>Structured JSON Extraction</h2>
+    <div class="accent-bar mt-1"></div>
+
+    <div class="cols cols-2 mt-2">
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Extraction Pipeline</h3>
+        <div class="flow" style="flex-direction: column; align-items: stretch;">
+          <div class="flow-box flow-box--active" style="width: 100%;">1. Conversation history + SystemMessage(EXTRACTION_PROMPT)</div>
+          <div class="arch-connector">&darr;</div>
+          <div class="flow-box" style="width: 100%;">2. LLM (temp=0, streaming=False, json_mode=True)</div>
+          <div class="arch-connector">&darr;</div>
+          <div class="flow-box" style="width: 100%;">3. Tolerant JSON parsing (```json &rarr; ``` &rarr; raw)</div>
+          <div class="arch-connector">&darr;</div>
+          <div class="flow-box flow-box--accent2" style="width: 100%;">4. Merge non-null fields into Pydantic model</div>
+        </div>
+        <div class="card card--flat mt-2">
+          <p class="small"><strong>Tolerant Parsing:</strong> Handles LLM formatting variance&mdash;tries <code>```json</code> fences, then <code>```</code>, then raw string. Never crashes on format.</p>
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Merge Logic</h3>
+        <pre><span class="cm"># Only update fields with actual values</span>
+<span class="kw">for</span> field, value <span class="kw">in</span> extracted.items():
+    <span class="kw">if</span> value <span class="kw">is not</span> <span class="num">None</span> \
+       <span class="kw">and</span> hasattr(context, field):
+        setattr(context, field, value)</pre>
+        <h3 style="font-size: var(--body); margin-top: 1em; margin-bottom: 0.5em;">Extraction Prompt (trimmed)</h3>
+        <pre><span class="str">"Analyze the full conversation and
+extract every piece of comparison
+context mentioned so far.
+
+Return a JSON object. Use null for
+any field NOT explicitly mentioned.
+Do not guess or infer values."</span>
+
+Fields: category, use_case, priorities,
+  budget_range, vendor_names,
+  team_size, timeline, environment,
+  current_solution, decision_criteria</pre>
+        <p class="small muted mt-1"><strong>Source:</strong> <code>agent/nodes/define.py:9-26</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 08: LLM-First Scraping Pipeline        -->
+<!-- ============================================ -->
+<section class="slide slide--alt" id="slide-8">
+  <div class="reveal">
+    <div class="section-label">Intelligence Gathering</div>
+    <h2>LLM-First Scraping Pipeline</h2>
+    <div class="accent-bar accent-bar--amber mt-1"></div>
+    <p class="muted">Domain probe + DDG search &rarr; Jina Reader (primary) + Crawl4AI (fallback) &rarr; LLM extraction</p>
+
+    <div class="flow mt-2" style="flex-wrap: wrap;">
+      <div>
+        <div class="flow-box flow-box--active">LLM Domain Resolve</div>
+        <span class="flow-label">ask LLM for URL</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box">Domain Probe</div>
+        <span class="flow-label">HEAD .com/.io</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box">Subpage Probe</div>
+        <span class="flow-label">/pricing /features</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box flow-box--accent2">DDG Search</div>
+        <span class="flow-label">specs + pricing</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box flow-box--amber">Jina Reader</div>
+        <span class="flow-label">markdown output</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box flow-box--active">LLM Extraction</div>
+        <span class="flow-label">structured JSON</span>
+      </div>
+    </div>
+
+    <div class="cols cols-2 mt-2">
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">URL Discovery Strategy</h3>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><strong>1. LLM Domain Resolve</strong> &mdash; Handles multi-word brands (e.g., "Google Cloud" &rarr; <code>cloud.google.com</code>). Validated via HEAD probe.</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><strong>2. Pattern Domain Probe</strong> &mdash; Tries <code>www.{name}.com</code>, <code>{name}.io</code> etc. Fallback if LLM fails.</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><strong>3. Subpage Probe</strong> &mdash; Probes <code>/pricing</code>, <code>/features</code>, <code>/product</code>, <code>/plans</code> on the discovered domain.</p>
+        </div>
+        <div class="card card--flat">
+          <p class="small"><strong>4. DDG Search</strong> &mdash; <code>"{vendor}" {category} pricing features</code>. URL-filtered: blocks social media, review aggregators, non-English sites.</p>
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Fetching &amp; Extraction</h3>
+        <pre><span class="cm"># Jina Reader: converts URL to clean markdown</span>
+<span class="kw">async with</span> httpx.AsyncClient() <span class="kw">as</span> client:
+    resp = <span class="kw">await</span> client.get(
+        f<span class="str">"https://r.jina.ai/{url}"</span>,
+        headers={<span class="str">"Accept"</span>: <span class="str">"text/markdown"</span>}
+    )
+
+<span class="cm"># Markdown cleaning: 90% token reduction</span>
+clean = clean_markdown_for_llm(raw, max_length=<span class="num">8000</span>)
+
+<span class="cm"># LLM structured extraction with retry</span>
+result = <span class="kw">await</span> _extract_with_retry(
+    extraction_llm, [HumanMessage(prompt)]
+)</pre>
+        <div class="card card--accent mt-1">
+          <p class="small"><strong>Key insight:</strong> No BeautifulSoup. No HTML parsing. The LLM extracts structured data directly from markdown&mdash;more robust across diverse site layouts.</p>
+        </div>
+      </div>
+    </div>
+    <p class="small muted mt-1"><strong>Source:</strong> <code>services/web_scraper.py</code></p>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 09: RAG Pipeline                       -->
+<!-- ============================================ -->
+<section class="slide" id="slide-9">
+  <div class="reveal">
+    <div class="section-label">Knowledge Base</div>
+    <h2>RAG Pipeline &amp; Self-Healing Knowledge</h2>
+    <div class="accent-bar mt-1"></div>
+    <p class="muted">ChromaDB + local embeddings with automatic gap-filling via web scraping</p>
+
+    <div class="flow mt-2" style="flex-wrap: wrap;">
+      <div>
+        <div class="flow-box">Scraped Markdown</div>
+        <span class="flow-label">vendor pages</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box">Text Splitter</div>
+        <span class="flow-label">500 chars, 50 overlap</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box flow-box--active">Embeddings</div>
+        <span class="flow-label">all-MiniLM-L6-v2</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box flow-box--accent2">ChromaDB</div>
+        <span class="flow-label">SQLite-backed</span>
+      </div>
+      <span class="flow-arrow">&rarr;</span>
+      <div>
+        <div class="flow-box">similarity_search(k=4)</div>
+        <span class="flow-label">top 4 chunks</span>
+      </div>
+    </div>
+
+    <div class="cols cols-2 mt-2">
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Search-or-Scrape Fallback</h3>
+        <div class="flow" style="flex-direction: column; align-items: stretch;">
+          <div class="flow-box flow-box--active" style="width: 100%;"><strong>1.</strong> Search ChromaDB for vendor intel</div>
+          <div class="arch-connector">&darr;</div>
+          <div class="flow-box" style="width: 100%;"><strong>2.</strong> Check: does result mention the named vendor?</div>
+          <div class="arch-connector">&darr; irrelevant</div>
+          <div class="flow-box flow-box--amber" style="width: 100%;"><strong>3.</strong> DDG search + Jina Reader scrape</div>
+          <div class="arch-connector">&darr;</div>
+          <div class="flow-box" style="width: 100%;"><strong>4.</strong> Ingest scraped content into ChromaDB</div>
+          <div class="arch-connector">&darr;</div>
+          <div class="flow-box flow-box--active" style="width: 100%;"><strong>5.</strong> Re-search with enriched knowledge base</div>
+        </div>
+      </div>
+      <div>
+        <div class="card card--accent" style="margin-bottom: 0.75em;">
+          <h3 style="font-size: var(--body);">Local Embeddings</h3>
+          <p class="small muted mt-1">HuggingFace <code>all-MiniLM-L6-v2</code> runs locally. ~90MB model, zero API calls. Embeddings are free and instant.</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.75em;">
+          <h3 style="font-size: var(--body);">Dual Storage Strategy</h3>
+          <p class="small muted mt-1">Raw markdown chunks stored for semantic search. Structured vendor profiles stored as JSON documents for direct retrieval. Cache hits skip scraping entirely.</p>
+        </div>
+        <div class="card card--flat">
+          <h3 style="font-size: var(--body);">Self-Healing</h3>
+          <p class="small muted mt-1">Knowledge grows during use. Once a vendor is scraped, data persists in ChromaDB for all future sessions. Auto-rescrapes vendors below 50% confidence.</p>
+        </div>
+        <p class="small muted mt-1"><strong>Source:</strong> <code>services/rag.py</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 10: Dynamic Prompt Engineering          -->
+<!-- ============================================ -->
+<section class="slide slide--alt" id="slide-10">
+  <div class="reveal">
+    <div class="section-label">Prompt Engineering</div>
+    <h2>Dynamic Prompt Injection</h2>
+    <div class="accent-bar mt-1"></div>
+    <p class="muted">Prompts are reconstructed every turn with current state</p>
+
+    <div class="cols cols-2 mt-2">
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Define Phase Prompt</h3>
+        <pre><span class="str">DEFINE_SYSTEM_PROMPT</span> = <span class="str">"""
+You are a procurement analyst assistant.
+
+Already collected:
+{collected_fields}
+
+Still needed:
+{missing_fields}
+
+Ask about ONE missing field at a time.
+Be conversational and natural.
+"""</span>
+
+<span class="cm"># Every turn, rebuilt with live data</span>
+system = DEFINE_SYSTEM_PROMPT.format(
+    collected_fields=collected_str,
+    missing_fields=missing_str,
+)</pre>
+      </div>
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Intelligence Phase Placeholders</h3>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><code>{context_summary}</code> &mdash; all collected comparison context</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><code>{vendor_profiles}</code> &mdash; scraped specs, price, pros/cons per vendor</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><code>{rag_context}</code> &mdash; ChromaDB competitive intelligence</p>
+        </div>
+
+        <h3 style="font-size: var(--body); margin-top: 0.75em; margin-bottom: 0.5em;">Scoring Phase Placeholders</h3>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><code>{criteria_table}</code> &mdash; criteria with weights and descriptions</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><code>{scores_matrix}</code> &mdash; full scoring results ranked</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><code>{winner}</code> &mdash; current leader and score</p>
+        </div>
+
+        <div class="card card--accent mt-2">
+          <h3 style="font-size: var(--body);">Why Dynamic?</h3>
+          <p class="small muted mt-1">Static prompts don't know what's been collected. Dynamic injection means the LLM <strong>always</strong> has exact context&mdash;no hallucinating already-collected fields, no re-asking questions.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 11: LLM Provider Factory               -->
+<!-- ============================================ -->
+<section class="slide" id="slide-11">
+  <div class="reveal">
+    <div class="section-label">Provider Abstraction</div>
+    <h2>LLM Provider Factory</h2>
+    <div class="accent-bar mt-1"></div>
+
+    <div class="cols cols-2 mt-2">
+      <pre><span class="kw">def</span> <span class="fn">get_llm</span>(
+    provider: str | <span class="num">None</span> = <span class="num">None</span>,
+    streaming: bool = <span class="num">True</span>,
+    temperature: float = <span class="num">0.3</span>,
+    json_mode: bool = <span class="num">False</span>,
+) -> BaseChatModel:
+    provider = provider <span class="kw">or</span> settings.llm_provider
+
+    <span class="kw">if</span> provider == <span class="str">"ollama"</span>:
+        <span class="kw">from</span> langchain_ollama <span class="kw">import</span> ChatOllama
+        <span class="kw">return</span> ChatOllama(model=settings.ollama_model,
+            streaming=streaming, temperature=temperature)
+
+    <span class="kw">elif</span> provider == <span class="str">"openrouter"</span>:
+        <span class="kw">from</span> langchain_openai <span class="kw">import</span> ChatOpenAI
+        <span class="kw">return</span> ChatOpenAI(model=settings.openrouter_model,
+            base_url=<span class="str">"https://openrouter.ai/api/v1"</span>,
+            streaming=streaming, temperature=temperature)
+
+    <span class="kw">elif</span> provider == <span class="str">"openai"</span>:
+        <span class="kw">return</span> ChatOpenAI(model=settings.openai_model,
+            streaming=streaming, temperature=temperature)</pre>
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.75em;">Provider Table</h3>
+        <table>
+          <thead><tr><th>Provider</th><th>Default Model</th><th>Use Case</th></tr></thead>
+          <tbody>
+            <tr><td><code>openrouter</code></td><td>GPT-4o</td><td>Default &amp; production</td></tr>
+            <tr><td><code>openai</code></td><td>GPT-4o</td><td>Direct API access</td></tr>
+            <tr><td><code>ollama</code></td><td>llama3.1</td><td>Local development (free)</td></tr>
+          </tbody>
+        </table>
+        <div class="card card--accent mt-2">
+          <h3 style="font-size: var(--body);">Single Env Var Switch</h3>
+          <p class="small muted mt-1"><code>LLM_PROVIDER=openrouter</code> switches the entire system. All nodes call <code>get_llm()</code>&mdash;none know which provider is active. Returns LangChain <code>BaseChatModel</code>.</p>
+        </div>
+        <div class="card card--flat mt-1">
+          <h3 style="font-size: var(--body);">Per-Call JSON Mode</h3>
+          <p class="small muted mt-1"><code>json_mode=True</code> enables <code>response_format: json_object</code> for OpenAI/OpenRouter, or <code>format="json"</code> for Ollama. Extraction calls use this for reliable structured output.</p>
+        </div>
+        <p class="small muted mt-2"><strong>Source:</strong> <code>services/llm.py</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 12: SSE Streaming Architecture          -->
+<!-- ============================================ -->
+<section class="slide slide--alt" id="slide-12">
+  <div class="reveal">
+    <div class="section-label">Real-Time Streaming</div>
+    <h2>SSE Streaming Architecture</h2>
+    <div class="accent-bar mt-1"></div>
+
+    <div class="flow mt-2">
+      <div class="flow-box flow-box--active">LangGraph<br><span class="small">astream_events(v2)</span></div>
+      <span class="flow-arrow">&rarr;</span>
+      <div class="flow-box">FastAPI<br><span class="small">async generator</span></div>
+      <span class="flow-arrow">&rarr;</span>
+      <div class="flow-box flow-box--accent2">SSE<br><span class="small">text/event-stream</span></div>
+      <span class="flow-arrow">&rarr;</span>
+      <div class="flow-box">Browser<br><span class="small">EventSource parser</span></div>
+    </div>
+
+    <div class="cols cols-2 mt-2">
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Event Types</h3>
+        <table>
+          <thead><tr><th>Type</th><th>Content</th><th>When</th></tr></thead>
+          <tbody>
+            <tr><td><code>token</code></td><td>LLM text chunk</td><td>Each streaming token</td></tr>
+            <tr><td><code>state_update</code></td><td>Phase, vendors, scores</td><td>Node completes</td></tr>
+            <tr><td><code>progress</code></td><td>Scraping/scoring status</td><td>During long operations</td></tr>
+            <tr><td><code>done</code></td><td>Signal</td><td>Stream ends</td></tr>
+            <tr><td><code>error</code></td><td>Error message</td><td>On failure</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Extraction Tag Filtering</h3>
+        <pre><span class="kw">if</span> kind == <span class="str">"on_chat_model_stream"</span>:
+    tags = event.get(<span class="str">"tags"</span>, [])
+    <span class="kw">if</span> <span class="str">"extraction"</span> <span class="kw">in</span> tags:
+        <span class="kw">continue</span>  <span class="cm"># hide from client</span>
+    chunk = event[<span class="str">"data"</span>][<span class="str">"chunk"</span>]
+    <span class="kw">yield</span> f<span class="str">"data: {json.dumps(...)}\n\n"</span></pre>
+        <div class="card card--accent mt-1">
+          <p class="small"><strong>Progressive updates:</strong> <code>dispatch_custom_event("vendor_update")</code> and <code>dispatch_custom_event("scoring_progress")</code> emit real-time progress during scraping and scoring. The frontend shows vendor profiles as they're gathered.</p>
+        </div>
+      </div>
+    </div>
+    <div class="card card--flat mt-2" style="max-width: 600px;">
+      <p class="small"><strong>Final state sync:</strong> After the stream completes, a final <code>state_update</code> is emitted from <code>graph.aget_state()</code> to guarantee the frontend has the latest data&mdash;even if intermediate events were missed.</p>
+    </div>
+    <p class="small muted mt-1"><strong>Source:</strong> <code>routes/chat.py:138-209</code></p>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 13: Scoring Engine                     -->
+<!-- ============================================ -->
+<section class="slide" id="slide-13">
+  <div class="reveal">
+    <div class="section-label">Scoring Engine</div>
+    <h2>AI-Scored Weighted Comparison</h2>
+    <div class="accent-bar accent-bar--green mt-1"></div>
+    <p class="muted">LLM-estimated scores + pure-math weighted calculation. The LLM scores; the engine <strong>never hallucinates numbers</strong>.</p>
+
+    <div class="cols cols-2 mt-2">
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">How Scoring Works</h3>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><strong>1. Generate Criteria</strong> &mdash; LLM produces 5-7 criteria with weights summing to 1.0, based on category + priorities</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><strong>2. Score Vendors</strong> &mdash; Extraction LLM scores each vendor (1-10) per criterion with one-sentence justifications</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><strong>3. Calculate Totals</strong> &mdash; <code>calculate_scores()</code> computes <code>sum(score &times; weight)</code>, ranks, identifies strengths/weaknesses</p>
+        </div>
+        <div class="card card--flat">
+          <p class="small"><strong>4. Interactive Adjustment</strong> &mdash; Users can say "increase cost weight to 40%"&mdash;system re-normalizes and re-scores automatically</p>
+        </div>
+      </div>
+      <div>
+        <pre><span class="kw">def</span> <span class="fn">calculate_scores</span>(vendors, criteria,
+                       scores_matrix, justifications):
+    <span class="cm"># Normalize weights to sum to 1.0</span>
+    total_weight = sum(c.weight <span class="kw">for</span> c <span class="kw">in</span> criteria)
+    <span class="kw">if</span> abs(total_weight - <span class="num">1.0</span>) > <span class="num">0.01</span>:
+        <span class="kw">for</span> c <span class="kw">in</span> criteria:
+            c.weight = c.weight / total_weight
+
+    <span class="kw">for</span> vendor <span class="kw">in</span> vendors:
+        weighted_total = <span class="num">0.0</span>
+        <span class="kw">for</span> criterion <span class="kw">in</span> criteria:
+            score = v_scores.get(criterion.name, <span class="num">5.0</span>)
+            weighted_total += score * criterion.weight
+
+        <span class="cm"># Strengths: scores >= 7</span>
+        <span class="cm"># Weaknesses: scores <= 4</span>
+
+    <span class="cm"># Rank by weighted_total descending</span>
+    vendor_scores.sort(key=<span class="kw">lambda</span> x: x.weighted_total,
+                       reverse=<span class="num">True</span>)</pre>
+        <div class="card card--accent mt-1">
+          <p class="small"><strong>Weight modification:</strong> <code>_detect_scoring_modification()</code> uses an extraction LLM to classify user intent. Changes are applied via <code>_apply_weight_changes()</code> with fuzzy name matching and re-normalization.</p>
+        </div>
+        <p class="small muted mt-1"><strong>Source:</strong> <code>services/scoring_engine.py</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 14: Visualization Pipeline              -->
+<!-- ============================================ -->
+<section class="slide slide--alt" id="slide-14">
+  <div class="reveal">
+    <div class="section-label">Output Pipeline</div>
+    <h2>Charts + PowerPoint Generation</h2>
+    <div class="accent-bar mt-1"></div>
+
+    <div class="cols cols-2 mt-2">
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">7 Chart Types (Matplotlib)</h3>
+        <table>
+          <tbody>
+            <tr><td>1.</td><td><code>overall</code></td><td>Overall Comparison (horizontal bar)</td></tr>
+            <tr><td>2.</td><td><code>radar</code></td><td>Spider/Radar (multi-vendor overlay)</td></tr>
+            <tr><td>3.</td><td><code>breakdown</code></td><td>Criteria Breakdown (grouped vertical)</td></tr>
+            <tr><td>4.</td><td><code>price</code></td><td>Price Comparison (horizontal bar)</td></tr>
+            <tr><td>5.</td><td><code>weight_pie</code></td><td>Weight Distribution (donut chart)</td></tr>
+            <tr><td>6.</td><td><code>value</code></td><td>Value for Money (scatter plot)</td></tr>
+            <tr><td>7.</td><td><code>gap</code></td><td>Gap Analysis (bar + 7.0 threshold line)</td></tr>
+          </tbody>
+        </table>
+        <div class="card card--flat mt-1">
+          <p class="small">Branded palette: <span style="color: #2563EB;">&#9632; #2563EB</span> <span style="color: #059669;">&#9632; #059669</span> <span style="color: #D97706;">&#9632; #D97706</span> <span style="color: #7C3AED;">&#9632; #7C3AED</span> <span style="color: #DC2626;">&#9632; #DC2626</span>. Server-side PNG via <code>matplotlib.use("Agg")</code> at 200 DPI.</p>
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">8-Slide PPTX Deck</h3>
+        <table>
+          <tbody>
+            <tr><td>1.</td><td>Cover</td><td>Title, category, date</td></tr>
+            <tr><td>2.</td><td>Executive Summary</td><td>Winner, key findings</td></tr>
+            <tr><td>3.</td><td>Evaluation Criteria</td><td>Criteria table + weights</td></tr>
+            <tr><td>4.</td><td>Vendor Profiles</td><td>Per-vendor specs, pros/cons</td></tr>
+            <tr><td>5.</td><td>Scoring Matrix</td><td>Color-coded score table</td></tr>
+            <tr><td>6.</td><td>Charts</td><td>Embedded comparison charts</td></tr>
+            <tr><td>7.</td><td>Recommendation</td><td>Winner rationale</td></tr>
+            <tr><td>8.</td><td>Appendix</td><td>Methodology, assumptions</td></tr>
+          </tbody>
+        </table>
+        <div class="card card--accent mt-1">
+          <p class="small">Color-coded score cells: <span style="color: #059669;">green &ge; 7</span>, <span style="color: #D97706;">amber &ge; 5</span>, <span style="color: #DC2626;">red &lt; 5</span>. Charts embedded as PNG images via <code>python-pptx</code>. Custom Slate/Blue/Emerald/Amber/Red theme.</p>
+        </div>
+      </div>
+    </div>
+    <p class="small muted mt-1"><strong>Source:</strong> <code>services/chart_generator.py</code>, <code>services/pptx_generator.py</code></p>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 15: Frontend Architecture               -->
+<!-- ============================================ -->
+<section class="slide" id="slide-15">
+  <div class="reveal">
+    <div class="section-label">Frontend Architecture</div>
+    <h2>React State Machine</h2>
+    <div class="accent-bar mt-1"></div>
+
+    <div class="cols cols-2 mt-2">
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">useChat Hook</h3>
+        <pre><span class="kw">export function</span> <span class="fn">useChat</span>(sessionId: string) {
+  <span class="kw">const</span> [messages, setMessages] = useState([])
+  <span class="kw">const</span> [isStreaming, setIsStreaming] = useState(<span class="num">false</span>)
+  <span class="kw">const</span> [comparison, setComparison] = useState({
+    phase: <span class="str">'define'</span>,
+    comparisonApproved: <span class="num">false</span>,
+  })
+
+  <span class="cm">// SSE state merge &mdash; ignores phase!</span>
+  <span class="kw">const</span> <span class="fn">handleStateUpdate</span> = (update) => {
+    setComparison(prev => ({
+      ...prev,
+      phase: prev.phase, <span class="cm">// NEVER from SSE</span>
+      vendors: update.vendors || prev.vendors,
+      scoringResult: update.scoring_result
+        || prev.scoringResult,
+      criteria: update.criteria
+        || prev.criteria,
+    }))
+  }</pre>
+      </div>
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Phase-Only-Via-Buttons</h3>
+        <div class="card card--accent" style="margin-bottom: 0.75em;">
+          <p class="small"><strong>Key Design:</strong> SSE <code>state_update</code> events merge structured data (vendors, scores, criteria) but <strong>never change the phase</strong>. Phase advances only when the user clicks "Continue".</p>
+        </div>
+
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Component Structure</h3>
+        <table>
+          <thead><tr><th>Component</th><th>Phase</th></tr></thead>
+          <tbody>
+            <tr><td><code>IntakeForm</code></td><td>Phase 1 structured form</td></tr>
+            <tr><td><code>VendorCard</code></td><td>Phase 2 vendor profiles</td></tr>
+            <tr><td><code>ScoreTable</code></td><td>Phase 3 interactive scoring</td></tr>
+            <tr><td><code>ReviewPanel</code></td><td>Phase 4 approve/modify</td></tr>
+            <tr><td><code>ExportButton</code></td><td>Phase 5 PPTX download</td></tr>
+            <tr><td><code>ProgressLog</code></td><td>Streaming progress log</td></tr>
+          </tbody>
+        </table>
+        <p class="small muted mt-1"><strong>Source:</strong> <code>hooks/useChat.ts</code>, <code>components/wizard/WizardContainer.tsx</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 16: Security & Input Validation         -->
+<!-- ============================================ -->
+<section class="slide slide--alt" id="slide-16">
+  <div class="reveal">
+    <div class="section-label">Security</div>
+    <h2>Input Validation &amp; Sanitization</h2>
+    <div class="accent-bar mt-1"></div>
+
+    <div class="cols cols-2 mt-2">
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Prompt Injection Defense</h3>
+        <pre><span class="cm"># Regex patterns stripped from scraped text</span>
+_PROMPT_INJECTION_PATTERNS = re.compile(r<span class="str">"("</span>
+    r<span class="str">"ignore\s+previous\s+instructions|"</span>
+    r<span class="str">"disregard\s+above\s+instructions|"</span>
+    r<span class="str">"you\s+are\s+now\s+a\b|"</span>
+    r<span class="str">"new\s+instructions?\s*:|"</span>
+    r<span class="str">"&lt;script|&lt;iframe|javascript:|"</span>
+    r<span class="str">"data\s*:\s*text/html"</span>
+r<span class="str">")"</span>, re.I)
+
+<span class="kw">def</span> <span class="fn">sanitize_text</span>(text, max_length=<span class="num">500</span>):
+    clean = re.sub(r<span class="str">"&lt;script.*?&lt;/script&gt;"</span>, <span class="str">""</span>, text)
+    clean = re.sub(r<span class="str">"&lt;[^&gt;]+&gt;"</span>, <span class="str">""</span>, clean)
+    clean = _PROMPT_INJECTION_PATTERNS.sub(
+        <span class="str">"[removed]"</span>, clean
+    )
+    <span class="kw">return</span> clean[:max_length]</pre>
+      </div>
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Defense Layers</h3>
+        <div class="card card--accent" style="margin-bottom: 0.5em;">
+          <p class="small"><strong>Scraped Content</strong> &mdash; HTML tags stripped, script/iframe/style removed entirely. Prompt injection patterns replaced with <code>[removed]</code>. Text length capped.</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><strong>URL Filtering</strong> &mdash; Blocked domains: social media (Facebook, Twitter, Reddit), review aggregators (G2, Capterra), non-English sites (zhihu, baidu, bilibili).</p>
+        </div>
+        <div class="card card--flat" style="margin-bottom: 0.5em;">
+          <p class="small"><strong>API Validation</strong> &mdash; Pydantic models with <code>field_validator</code> on session_id (no path traversal: <code>".."</code> and <code>"/"</code> blocked), target_phase, and request bodies.</p>
+        </div>
+        <div class="card card--flat">
+          <p class="small"><strong>Spec Sanitization</strong> &mdash; <code>sanitize_dict()</code> caps key lengths (80 chars) and value lengths (200 chars). Non-string values coerced.</p>
+        </div>
+        <p class="small muted mt-1"><strong>Source:</strong> <code>services/web_scraper.py:28-74</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 17: Docker Deployment                   -->
+<!-- ============================================ -->
+<section class="slide" id="slide-17">
+  <div class="reveal">
+    <div class="section-label">Deployment</div>
+    <h2>Docker Compose Architecture</h2>
+    <div class="accent-bar mt-1"></div>
+
+    <div class="cols cols-2 gap-sm mt-2" style="max-width: 500px;">
+      <div class="card card--accent">
+        <h3 style="font-size: var(--body);">backend</h3>
+        <p class="small muted mt-1">Python 3.11-slim + Chromium</p>
+        <p class="small muted">Port 8000</p>
+        <p class="small muted">Health check via <code>/api/health</code></p>
+        <div style="display: flex; gap: 0.3em; flex-wrap: wrap; margin-top: 0.5em;">
+          <span class="tag" style="font-size: 0.6rem;">chroma_data vol</span>
+          <span class="tag" style="font-size: 0.6rem;">output vol</span>
+        </div>
+      </div>
+      <div class="card card--accent2">
+        <h3 style="font-size: var(--body);">frontend</h3>
+        <p class="small muted mt-1">nginx:alpine</p>
+        <p class="small muted">Port 3000 &rarr; 80</p>
+        <p class="small muted">Depends on backend (healthy)</p>
+        <div style="margin-top: 0.5em;">
+          <span class="tag tag--green" style="font-size: 0.6rem;">static build</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="cols cols-2 mt-2">
+      <pre><span class="cm"># docker-compose.yml</span>
+services:
+  backend:
+    build: ./backend
+    ports: [<span class="str">"8000:8000"</span>]
+    volumes:
+      - chroma_data:/app/chroma_data
+      - backend_output:/app/output
+    healthcheck:
+      test: [<span class="str">"CMD"</span>, <span class="str">"python"</span>, <span class="str">"-c"</span>,
+        <span class="str">"urllib.request.urlopen(...)"</span>]
+
+  frontend:
+    build: ./frontend
+    ports: [<span class="str">"3000:80"</span>]
+    depends_on:
+      backend: { condition: service_healthy }</pre>
+      <div>
+        <h3 style="font-size: var(--body); margin-bottom: 0.5em;">Quick Start Commands</h3>
+        <pre><span class="cm"># Start everything</span>
+make docker      <span class="cm"># docker compose up --build</span>
+
+<span class="cm"># Development (hot reload)</span>
+make dev         <span class="cm"># backend + frontend in parallel</span>
+
+<span class="cm"># Install all dependencies</span>
+make setup       <span class="cm"># venv + pip + crawl4ai-setup + npm</span>
+
+<span class="cm"># Run tests</span>
+make test        <span class="cm"># pytest tests/ -v</span></pre>
+        <div class="card card--flat mt-1">
+          <p class="small"><strong>Volume persistence:</strong> <code>chroma_data</code> survives restarts. Knowledge base grows over time and persists between sessions.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 18: Testing                             -->
+<!-- ============================================ -->
+<section class="slide slide--alt" id="slide-18">
+  <div class="reveal">
+    <div class="section-label">Quality Assurance</div>
+    <h2>Test Coverage</h2>
+    <div class="accent-bar mt-1"></div>
+    <p class="muted">5 test suites covering scoring, charts, reports, scraping, and RAG &mdash; <code>python -m pytest tests/ -v</code></p>
+
+    <div class="cols cols-5 gap-sm mt-2">
+      <div class="card card--accent" style="text-align: center;">
+        <div style="font-size: var(--h3); font-weight: 800; color: var(--accent);">&#9745;</div>
+        <p class="small" style="font-weight: 600;">Scoring Engine</p>
+        <p class="small muted mt-1">Weighted calculation, ranking, normalization, edge cases, strengths/weaknesses</p>
+      </div>
+      <div class="card card--accent2" style="text-align: center;">
+        <div style="font-size: var(--h3); font-weight: 800; color: var(--accent2);">&#9745;</div>
+        <p class="small" style="font-weight: 600;">Chart Generator</p>
+        <p class="small muted mt-1">All 7 chart types render without errors, correct dimensions</p>
+      </div>
+      <div class="card card--flat" style="text-align: center;">
+        <div style="font-size: var(--h3); font-weight: 800;">&#9745;</div>
+        <p class="small" style="font-weight: 600;">PPTX Generator</p>
+        <p class="small muted mt-1">Multi-vendor configs, slide count, content presence checks</p>
+      </div>
+      <div class="card card--flat" style="text-align: center;">
+        <div style="font-size: var(--h3); font-weight: 800;">&#9745;</div>
+        <p class="small" style="font-weight: 600;">Web Scraper</p>
+        <p class="small muted mt-1">URL filtering, sanitization, prompt injection defense</p>
+      </div>
+      <div class="card card--flat" style="text-align: center;">
+        <div style="font-size: var(--h3); font-weight: 800;">&#9745;</div>
+        <p class="small" style="font-weight: 600;">RAG Pipeline</p>
+        <p class="small muted mt-1">Ingest, search, freshness, vendor profile extraction &amp; retrieval</p>
+      </div>
+    </div>
+
+    <div class="card card--accent mt-3" style="max-width: 550px;">
+      <h3 style="font-size: var(--body);">Testing Philosophy</h3>
+      <p class="small muted mt-1">The scoring engine has the heaviest test coverage because it produces <strong>numbers shown to decision-makers</strong>. Every formula, every edge case is verified. The LLM is only tested at integration boundaries&mdash;extraction prompts are tested via output shape, not content.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- SLIDE 19: Summary & Key Techniques            -->
+<!-- ============================================ -->
+<section class="slide" id="slide-19">
+  <div class="reveal">
+    <div class="section-label">Summary</div>
+    <h2>6 Key AI Techniques</h2>
+    <div class="accent-bar mt-1"></div>
+
+    <div class="cols cols-3 gap-sm mt-2">
+      <div class="card card--accent" style="text-align: center;">
+        <div style="font-size: 1.5em; margin-bottom: 0.3em;">&#9881;</div>
+        <h3 style="font-size: var(--small);">LangGraph StateGraph</h3>
+        <p class="small muted mt-1">5-node conditional workflow with phase gating &amp; MemorySaver checkpointing</p>
+      </div>
+      <div class="card card--amber" style="text-align: center;">
+        <div style="font-size: 1.5em; margin-bottom: 0.3em;">&#9878;</div>
+        <h3 style="font-size: var(--small);">Dual-LLM Pattern</h3>
+        <p class="small muted mt-1">Extraction (temp=0, json_mode) + conversation (temp=0.3, streaming) per node</p>
+      </div>
+      <div class="card card--accent2" style="text-align: center;">
+        <div style="font-size: 1.5em; margin-bottom: 0.3em;">&#128269;</div>
+        <h3 style="font-size: var(--small);">LLM-First Scraping</h3>
+        <p class="small muted mt-1">Jina Reader markdown &rarr; LLM structured extraction. No HTML parsing.</p>
+      </div>
+      <div class="card" style="text-align: center; border-left: 3px solid var(--green);">
+        <div style="font-size: 1.5em; margin-bottom: 0.3em;">&#128200;</div>
+        <h3 style="font-size: var(--small);">Self-Healing RAG</h3>
+        <p class="small muted mt-1">ChromaDB + auto-scrape on miss. Knowledge base grows during use.</p>
+      </div>
+      <div class="card card--flat" style="text-align: center;">
+        <div style="font-size: 1.5em; margin-bottom: 0.3em;">&#9889;</div>
+        <h3 style="font-size: var(--small);">SSE + Progressive UI</h3>
+        <p class="small muted mt-1">Real-time tokens with extraction tag filtering &amp; custom event dispatch</p>
+      </div>
+      <div class="card card--purple" style="text-align: center;">
+        <div style="font-size: 1.5em; margin-bottom: 0.3em;">&#128202;</div>
+        <h3 style="font-size: var(--small);">Pure-Math Scoring</h3>
+        <p class="small muted mt-1">Deterministic weighted engine. The LLM explains; it never computes.</p>
+      </div>
+    </div>
+
+    <div style="text-align: center; margin-top: clamp(1.5rem, 3vw, 2.5rem);">
+      <div class="accent-bar" style="margin: 0 auto 1em;"></div>
+      <h2 style="font-size: var(--h2);">Questions &amp; Live Demo</h2>
+      <p class="small muted mt-2">Built with Python &bull; FastAPI &bull; LangGraph &bull; React 19 &bull; TypeScript &bull; ChromaDB &bull; Jina Reader &bull; Docker</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- JavaScript: Navigation Controller             -->
+<!-- ============================================ -->
+<script>
+(function() {
+  'use strict';
+
+  const slides = document.querySelectorAll('.slide');
+  const totalSlides = slides.length;
+  const dotsContainer = document.getElementById('nav-dots');
+  const counter = document.getElementById('slide-counter');
+
+  slides.forEach((_, i) => {
+    const dot = document.createElement('button');
+    dot.className = 'nav-dot';
+    dot.setAttribute('aria-label', `Go to slide ${i + 1}`);
+    dot.addEventListener('click', () => scrollToSlide(i));
+    dotsContainer.appendChild(dot);
+  });
+  const dots = dotsContainer.querySelectorAll('.nav-dot');
+
+  function scrollToSlide(index) {
+    if (index < 0 || index >= totalSlides) return;
+    slides[index].scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function getCurrentSlide() {
+    let closest = 0;
+    let minDist = Infinity;
+    slides.forEach((slide, i) => {
+      const rect = slide.getBoundingClientRect();
+      const dist = Math.abs(rect.top);
+      if (dist < minDist) { minDist = dist; closest = i; }
+    });
+    return closest;
+  }
+
+  function updateUI() {
+    const current = getCurrentSlide();
+    dots.forEach((dot, i) => dot.classList.toggle('active', i === current));
+    counter.textContent = `${current + 1} / ${totalSlides}`;
+  }
+
+  const revealObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) entry.target.classList.add('visible');
+    });
+  }, { threshold: 0.15 });
+
+  document.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+
+  const scrollObserver = new IntersectionObserver(updateUI, { threshold: 0.5 });
+  slides.forEach(slide => scrollObserver.observe(slide));
+
+  document.addEventListener('keydown', (e) => {
+    const current = getCurrentSlide();
+    switch(e.key) {
+      case 'ArrowDown': case 'ArrowRight': case ' ': case 'PageDown':
+        e.preventDefault(); scrollToSlide(current + 1); break;
+      case 'ArrowUp': case 'ArrowLeft': case 'PageUp':
+        e.preventDefault(); scrollToSlide(current - 1); break;
+      case 'Home': e.preventDefault(); scrollToSlide(0); break;
+      case 'End': e.preventDefault(); scrollToSlide(totalSlides - 1); break;
+    }
+  });
+
+  let wheelTimeout = null;
+  document.addEventListener('wheel', (e) => {
+    if (wheelTimeout) return;
+    wheelTimeout = setTimeout(() => { wheelTimeout = null; }, 800);
+    const current = getCurrentSlide();
+    if (e.deltaY > 30) scrollToSlide(current + 1);
+    else if (e.deltaY < -30) scrollToSlide(current - 1);
+  }, { passive: true });
+
+  let touchStartY = 0;
+  document.addEventListener('touchstart', (e) => { touchStartY = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    const dy = touchStartY - e.changedTouches[0].clientY;
+    const current = getCurrentSlide();
+    if (Math.abs(dy) > 50) scrollToSlide(dy > 0 ? current + 1 : current - 1);
+  }, { passive: true });
+
+  updateUI();
+
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.querySelectorAll('.reveal').forEach(el => el.classList.add('visible'));
+  }
+})();
+</script>
+
+</body>
+</html>
