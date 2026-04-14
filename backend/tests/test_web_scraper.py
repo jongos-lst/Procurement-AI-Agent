@@ -261,6 +261,7 @@ class TestLlmResolveDomain:
         llm_response = '{"domain": "cloud.google.com"}'
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -282,6 +283,7 @@ class TestLlmResolveDomain:
         llm_response = '{"domain": "nonexistent-domain.com"}'
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         mock_client = AsyncMock()
         mock_client.head = AsyncMock(side_effect=Exception("Connection refused"))
@@ -298,6 +300,7 @@ class TestLlmResolveDomain:
         """LLM call fails entirely."""
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(side_effect=RuntimeError("LLM error"))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_llm_resolve_domain("Vendor", "Category"))
@@ -308,6 +311,7 @@ class TestLlmResolveDomain:
         """LLM returns non-JSON response."""
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content="not json"))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_llm_resolve_domain("Vendor", "Category"))
@@ -319,6 +323,7 @@ class TestLlmResolveDomain:
         llm_response = '```json\n{"domain": "lenovo.com"}\n```'
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         mock_response = MagicMock()
         mock_response.status_code = 200
@@ -533,6 +538,7 @@ class TestExtractWithLlm:
         })
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_extract_with_llm(
@@ -549,6 +555,7 @@ class TestExtractWithLlm:
     def test_returns_empty_on_all_retries_failed(self):
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(side_effect=RuntimeError("LLM error"))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_extract_with_llm(
@@ -571,6 +578,7 @@ class TestExtractWithLlm:
             MagicMock(content=""),  # Empty first attempt
             MagicMock(content=good_response),  # Success on retry
         ])
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_extract_with_llm(
@@ -587,6 +595,7 @@ class TestExtractWithLlm:
         })
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_extract_with_llm("c", "V", "C", "https://x.com"))
@@ -600,6 +609,7 @@ class TestExtractWithLlm:
         })
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_extract_with_llm("c", "V", "C", "https://x.com"))
@@ -610,6 +620,7 @@ class TestExtractWithLlm:
         content = '```json\n{"description": "Test", "strengths": [], "weaknesses": [], "pricing_info": null, "use_cases": [], "confidence": 0.5}\n```'
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=content))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_extract_with_llm("c", "V", "C", "https://x.com"))
@@ -632,6 +643,7 @@ class TestExtractWithLlm:
         })
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=llm_response))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper.get_llm", return_value=mock_llm):
             result = asyncio.run(_extract_with_llm(
@@ -742,6 +754,7 @@ class TestScrapeVendorDeep:
         })
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content=extracted))
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper._discover_urls",
                     return_value=["https://slack.com/"]), \
@@ -790,6 +803,7 @@ class TestScrapeVendorDeep:
             MagicMock(content=main_extracted),
             MagicMock(content=pricing_extracted),
         ])
+        mock_llm.with_config = MagicMock(return_value=mock_llm)
 
         with patch("app.services.web_scraper._discover_urls",
                     return_value=["https://v.com/", "https://v.com/pricing"]), \

@@ -275,7 +275,7 @@ async def _llm_resolve_domain(vendor_name: str, category: str) -> str | None:
     try:
         from langchain_core.messages import HumanMessage
 
-        llm = get_llm(streaming=False, temperature=0, json_mode=True)
+        llm = get_llm(streaming=False, temperature=0, json_mode=True).with_config(tags=["extraction"])
         prompt = (
             f'What is the official website domain for "{vendor_name}" ({category})? '
             'Return ONLY a JSON object: {"domain": "example.com"}'
@@ -524,7 +524,7 @@ async def _extract_with_llm(
 
     for attempt in range(max_retries + 1):
         try:
-            llm = get_llm(streaming=False, temperature=0, json_mode=True)
+            llm = get_llm(streaming=False, temperature=0, json_mode=True).with_config(tags=["extraction"])
             result = await llm.ainvoke([HumanMessage(content=prompt)])
             content = result.content.strip()
 
